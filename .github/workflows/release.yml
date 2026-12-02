@@ -228,3 +228,7 @@ jobs:
           echo "$sha  dist/ffmpeg-$ffmpeg.tar.xz" | sha256sum -c -
           gh release create "v$V" dist/dragoman-$V.apk dist/caravan-$V.apk "$json" dist/dragoman_${V}_amd64.deb dist/dragoman-$V-1.x86_64.rpm dist/dragoman-$V-x64.msi \
             dist/dragoman-$V-x64-full.msi dist/dragoman-$V-windows-x64.zip dist/proguard-mapping.txt "dist/ffmpeg-$ffmpeg.tar.xz" --target "$GITHUB_SHA" --title "dragoman and caravan $V" --notes-file "$RUNNER_TEMP/notes.md" --latest
+      - name: Update repo.zakius.xyz
+        env:
+          GH_TOKEN: ${{ secrets.REPO_DISPATCH_TOKEN }}
+        run: gh api repos/zakius/repo/dispatches -f event_type=release
