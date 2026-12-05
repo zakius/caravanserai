@@ -24,6 +24,10 @@ Tiny and fast: dragoman is a 1.7 MB download (caravan 1.5 MB); romanizing Japane
 
 The design and its rules are in [docs/design.md](docs/design.md).
 
+## The name
+
+A caravanserai was a roadside inn where a caravan rested. This repository is the resting place for caravan and dragoman. caravan is the mobile app for your music server, and it travels. A dragoman was the interpreter who travelled with a caravan, which is what dragoman does for non-Latin text. The server they connect to is [oasis](https://github.com/zakius/oasis), the place where your actual music is.
+
 ## Build
 
 Requirements: JDK 21 and the Android SDK (compileSdk 37).
