@@ -22,7 +22,8 @@ sed -e 's|@APPDIR@|/opt/dragoman|' packaging/dragoman-system-java.sh > "$root/us
 chmod 755 "$root/usr/bin/dragoman"
 install -m644 packaging/io.github.zakius.dragoman.desktop "$root/usr/share/applications/"
 install -m644 packaging/dragoman.svg "$root/usr/share/icons/hicolor/scalable/apps/io.github.zakius.dragoman.svg"
-install -m644 packaging/io.github.zakius.dragoman.metainfo.xml "$root/usr/share/metainfo/"
+sed -e "s|@VERSION@|$version|" -e "s|@DATE@|$(git log -1 --format=%cs)|" packaging/io.github.zakius.dragoman.metainfo.xml |
+  install -m644 /dev/stdin "$root/usr/share/metainfo/io.github.zakius.dragoman.metainfo.xml"
 
 mkdir "$root/DEBIAN"
 cat > "$root/DEBIAN/control" <<CONTROL

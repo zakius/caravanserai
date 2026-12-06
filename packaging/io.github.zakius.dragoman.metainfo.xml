@@ -15,4 +15,8 @@
   <launchable type="desktop-id">io.github.zakius.dragoman.desktop</launchable>
   <url type="homepage">https://github.com/zakius/caravanserai</url>
   <content_rating type="oars-1.1"/>
+  <!-- tools/linux-packages.sh fills in the version being packaged and the date of its commit. -->
+  <releases>
+    <release version="@VERSION@" date="@DATE@"/>
+  </releases>
 </component>
