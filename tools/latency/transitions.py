@@ -4,7 +4,8 @@ player's views, and Home to a page and back. Per transition: the frame the finge
 to FrameCompleted (dumpsys gfxinfo framestats), median over the rounds.
 
 Usage: transitions.py [rounds] [out.json] [groups, default first,tab,view,page]. Coordinates are for a 1080x2400 screen at 374 dpi (ASUS Zenfone 10).
-Takes the shared phone lock (/tmp/phone-adb.lock) per burst; start with dragoman installed and set up."""
+Takes the shared phone lock (/tmp/phone-adb.lock) per burst; start with dragoman installed and set up.
+It force-stops dragoman between runs, so it stops the music if the phone's owner is listening on dragoman."""
 import json, statistics, subprocess, sys, time
 
 PKG = "com.zakius.dragoman"
