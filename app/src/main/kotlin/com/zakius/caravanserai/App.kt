@@ -11,9 +11,7 @@ class App : Application() {
         // Kick off SharedPreferences XML load on its background thread immediately so it finishes in parallel with
         // makeApplication / activityStart before MainActivity reads setup.done and ui.tab.
         appPrefs = getSharedPreferences("roma", MODE_PRIVATE)
-        if (android.os.Build.VERSION.SDK_INT >= 28) {
-            StartupFactory.onAttachBaseContext(base)
-        }
+        StartupFactory.onAttachBaseContext(base)
     }
 
     @android.annotation.SuppressLint("MissingSuperCall") // On ASUS, custom FlipFont runs super.onCreate on startup-bg
@@ -29,14 +27,8 @@ class App : Application() {
         thread(name = "startup-bg") {
             ColdStartHomeView.prewarm(this, appPrefs)
             if (isAsus) {
-                val flipFont = if (android.os.Build.VERSION.SDK_INT >= 28) {
-                    StartupFactory.flipFontChecked.await()
-                    StartupFactory.flipFontSetting
-                } else {
-                    runCatching {
-                        android.provider.Settings.Global.getString(contentResolver, "flipfont_settings_path")
-                    }.getOrNull()
-                }
+                StartupFactory.flipFontChecked.await()
+                val flipFont = StartupFactory.flipFontSetting
                 if (!skippedFlipFont || (flipFont != null && flipFont != "default")) {
                     superOnCreate()
                 }
@@ -95,7 +87,7 @@ class App : Application() {
 
     private fun superOnCreate() = super.onCreate()
 
-    private fun skipFlipFont(): Boolean = android.os.Build.VERSION.SDK_INT >= 28 && runCatching {
+    private fun skipFlipFont(): Boolean = runCatching {
         val f = StartupFactory.flipFontField ?: org.lsposed.hiddenapibypass.HiddenApiBypass
             .getStaticFields(android.graphics.Typeface::class.java)
             .first { field -> field.name == "FlipFontPath" }

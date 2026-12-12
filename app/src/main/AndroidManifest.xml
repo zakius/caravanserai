@@ -21,7 +21,6 @@
         android:name=".App"
         android:appComponentFactory="com.zakius.caravanserai.StartupFactory"
         tools:replace="android:appComponentFactory"
-        tools:targetApi="28"
         android:allowBackup="true"
         android:fullBackupContent="@xml/backup_rules"
         android:dataExtractionRules="@xml/data_extraction_rules"

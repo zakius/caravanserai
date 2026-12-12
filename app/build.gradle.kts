@@ -15,7 +15,7 @@ android {
     buildToolsVersion = "37.0.0"
 
     defaultConfig {
-        minSdk = 26
+        minSdk = 29
         targetSdk = 36
         versionCode = 78
         versionName = "0.1.77"

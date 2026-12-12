@@ -289,9 +289,7 @@ fun OutlinedTextField(
                     includeFontPadding = false
                     setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, style.fontSize.value)
                     letterSpacing = style.letterSpacing.value / style.fontSize.value
-                    if (Build.VERSION.SDK_INT >= 28) {
-                        lineHeight = (style.lineHeight.value * resources.displayMetrics.scaledDensity).toInt()
-                    }
+                    lineHeight = (style.lineHeight.value * resources.displayMetrics.scaledDensity).toInt()
                     val textClass = android.text.InputType.TYPE_CLASS_TEXT
                     if (password) {
                         inputType = textClass or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
@@ -379,15 +377,13 @@ fun OutlinedTextField(
                 if (lastColors[2] != primary) {
                     lastColors[2] = primary
                     e.highlightColor = s.primary.copy(alpha = 0.4f).toArgb()
-                    if (Build.VERSION.SDK_INT >= 29) {
-                        e.textCursorDrawable = android.graphics.drawable.GradientDrawable().apply {
-                            setColor(primary)
-                            setSize((2 * e.resources.displayMetrics.density).toInt(), 0)
-                        }
-                        e.textSelectHandle?.setTint(primary)
-                        e.textSelectHandleLeft?.setTint(primary)
-                        e.textSelectHandleRight?.setTint(primary)
+                    e.textCursorDrawable = android.graphics.drawable.GradientDrawable().apply {
+                        setColor(primary)
+                        setSize((2 * e.resources.displayMetrics.density).toInt(), 0)
                     }
+                    e.textSelectHandle?.setTint(primary)
+                    e.textSelectHandleLeft?.setTint(primary)
+                    e.textSelectHandleRight?.setTint(primary)
                 }
             },
         )
