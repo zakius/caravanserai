@@ -93,6 +93,9 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlin.math.roundToInt
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.TimeMark
+import kotlin.time.TimeSource
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
@@ -1296,8 +1299,14 @@ fun SearchScreen() {
     val source = backend
     // A source that searches its own index (Subsonic) answers as you type; others search on Enter.
     if (source.searchIsLocal) {
+        var lastEdit by remember { mutableStateOf<TimeMark?>(null) }
         LaunchedEffect(query) {
-            delay(150)
+            // Answer a single edit quickly. While typing, coalesce the rest of the word because
+            // each search of the local index also asks the server.
+            val pause = 150.milliseconds
+            val typing = lastEdit?.let { it.elapsedNow() < pause } == true
+            lastEdit = if (query.isBlank()) null else TimeSource.Monotonic.markNow()
+            delay(if (typing) pause else 25.milliseconds)
             if (query.trim() != submitted) {
                 submitted = query.trim()
                 asTyped = null
