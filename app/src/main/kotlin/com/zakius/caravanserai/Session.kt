@@ -233,11 +233,7 @@ class PlaybackService : MediaBrowserService() {
 
     private fun goForeground() {
         val n = notification()
-        if (Build.VERSION.SDK_INT >= 29) {
-            startForeground(NOTIFICATION, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
-        } else {
-            startForeground(NOTIFICATION, n)
-        }
+        startForeground(NOTIFICATION, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
         // The system's resume only binds the service. Starting it as well keeps it alive when that client unbinds, and
         // Android allows the start here because the service is now in the foreground.
         if (!foreground) runCatching { startService(Intent(this, PlaybackService::class.java)) }

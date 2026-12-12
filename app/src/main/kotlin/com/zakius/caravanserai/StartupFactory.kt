@@ -3,7 +3,6 @@ package com.zakius.caravanserai
 import android.app.AppComponentFactory
 import android.content.Context
 import android.os.Build
-import androidx.annotation.RequiresApi
 import java.lang.reflect.Field
 import java.util.concurrent.CountDownLatch
 import kotlin.concurrent.thread
@@ -17,31 +16,28 @@ import kotlin.concurrent.thread
  * 3. Once App.attachBaseContext() supplies the Context, pre-acquires SettingsProvider (Global/System/Secure) in
  *    parallel with makeApplication so activityStart doesn't stall on getContentProvider("settings").
  */
-@RequiresApi(28)
 class StartupFactory : AppComponentFactory() {
     init {
         if (!started) {
             started = true
             thread(name = "hwui-preload") {
-                if (Build.VERSION.SDK_INT >= 29) {
-                    val ok = runCatching {
-                        org.lsposed.hiddenapibypass.HiddenApiBypass.invoke(
-                            android.graphics.HardwareRenderer::class.java,
-                            null,
-                            "preload",
+                val ok = runCatching {
+                    org.lsposed.hiddenapibypass.HiddenApiBypass.invoke(
+                        android.graphics.HardwareRenderer::class.java,
+                        null,
+                        "preload",
+                    )
+                }.isSuccess
+                if (!ok) {
+                    runCatching {
+                        val renderer = android.graphics.HardwareRenderer()
+                        val reader = android.media.ImageReader.newInstance(
+                            1, 1, android.graphics.PixelFormat.RGBA_8888, 1,
+                            android.hardware.HardwareBuffer.USAGE_GPU_SAMPLED_IMAGE or android.hardware.HardwareBuffer.USAGE_GPU_COLOR_OUTPUT,
                         )
-                    }.isSuccess
-                    if (!ok) {
-                        runCatching {
-                            val renderer = android.graphics.HardwareRenderer()
-                            val reader = android.media.ImageReader.newInstance(
-                                1, 1, android.graphics.PixelFormat.RGBA_8888, 1,
-                                android.hardware.HardwareBuffer.USAGE_GPU_SAMPLED_IMAGE or android.hardware.HardwareBuffer.USAGE_GPU_COLOR_OUTPUT,
-                            )
-                            renderer.setSurface(reader.surface)
-                            renderer.destroy()
-                            reader.close()
-                        }
+                        renderer.setSurface(reader.surface)
+                        renderer.destroy()
+                        reader.close()
                     }
                 }
                 val isAsus = Build.MANUFACTURER.equals("asus", ignoreCase = true)
