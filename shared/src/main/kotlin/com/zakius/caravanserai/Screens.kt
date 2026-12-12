@@ -93,6 +93,9 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlin.math.roundToInt
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.TimeMark
+import kotlin.time.TimeSource
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
@@ -1296,8 +1299,14 @@ fun SearchScreen() {
     val source = backend
     // A source that searches its own index (Subsonic) answers as you type; others search on Enter.
     if (source.searchIsLocal) {
+        var lastEdit by remember { mutableStateOf<TimeMark?>(null) }
         LaunchedEffect(query) {
-            delay(150)
+            // Answer a single edit quickly. While typing, coalesce the rest of the word because
+            // each search of the local index also asks the server.
+            val pause = 150.milliseconds
+            val typing = lastEdit?.let { it.elapsedNow() < pause } == true
+            lastEdit = if (query.isBlank()) null else TimeSource.Monotonic.markNow()
+            delay(if (typing) pause else 25.milliseconds)
             if (query.trim() != submitted) {
                 submitted = query.trim()
                 asTyped = null
@@ -1395,6 +1404,14 @@ fun SearchScreen() {
                     }
                 }
             }
+            // Typing after a pause submits the word's first letters early, so its results show quickly. Preloads
+            // (an hourly budget) and cover prefetches wait until the query has held for the typing pause, so a
+            // prefix the user is still typing past doesn't spend them.
+            val settled by produceState(false, submitted) {
+                value = false
+                delay(150)
+                value = true
+            }
             val searchKey = listOf(submitted, filter, asTyped).toString()
             Loader(
                 searchKey,
@@ -1409,9 +1426,12 @@ fun SearchScreen() {
             ) { found ->
                 val songThumbs = remember(local, found) { local.map { it.thumb } + found.items.filter { it.song != null }.map { it.thumb } }
                 val otherThumbs = remember(found) { found.items.filter { it.song == null }.map { it.thumb } }
-                PrefetchCovers(songThumbs, 48.dp)
-                PrefetchCovers(otherThumbs, 48.dp)
-                LaunchedEffect(found) {
+                if (settled) {
+                    PrefetchCovers(songThumbs, 48.dp)
+                    PrefetchCovers(otherThumbs, 48.dp)
+                }
+                LaunchedEffect(found, settled) {
+                    if (!settled) return@LaunchedEffect
                     val topFound = listOfNotNull(found.items.firstOrNull()?.playable)
                     val likely = (local.take(1) + topFound).distinctBy { it.id }
                     Playback.prepare(likely)
