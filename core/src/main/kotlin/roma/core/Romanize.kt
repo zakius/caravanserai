@@ -1046,7 +1046,9 @@ class Romanizer(
             return code?.toChar()
         }
 
-        fun stripMarks(s: String) = Normalizer.normalize(s, Normalizer.Form.NFD).replace(Regex("\\p{Mn}+"), "")
+        private val NONSPACING_MARKS = Regex("\\p{Mn}+")
+
+        fun stripMarks(s: String) = Normalizer.normalize(s, Normalizer.Form.NFD).replace(NONSPACING_MARKS, "")
 
         /**
          * NFKC, but only on the half-width and full-width forms block: ＬＯＶＥ → LOVE, ｱｲ → アイ, ～ → ~.
