@@ -1404,6 +1404,14 @@ fun SearchScreen() {
                     }
                 }
             }
+            // Typing after a pause submits the word's first letters early, so its results show quickly. Preloads
+            // (an hourly budget) and cover prefetches wait until the query has held for the typing pause, so a
+            // prefix the user is still typing past doesn't spend them.
+            val settled by produceState(false, submitted) {
+                value = false
+                delay(150)
+                value = true
+            }
             val searchKey = listOf(submitted, filter, asTyped).toString()
             Loader(
                 searchKey,
@@ -1418,9 +1426,12 @@ fun SearchScreen() {
             ) { found ->
                 val songThumbs = remember(local, found) { local.map { it.thumb } + found.items.filter { it.song != null }.map { it.thumb } }
                 val otherThumbs = remember(found) { found.items.filter { it.song == null }.map { it.thumb } }
-                PrefetchCovers(songThumbs, 48.dp)
-                PrefetchCovers(otherThumbs, 48.dp)
-                LaunchedEffect(found) {
+                if (settled) {
+                    PrefetchCovers(songThumbs, 48.dp)
+                    PrefetchCovers(otherThumbs, 48.dp)
+                }
+                LaunchedEffect(found, settled) {
+                    if (!settled) return@LaunchedEffect
                     val topFound = listOfNotNull(found.items.firstOrNull()?.playable)
                     val likely = (local.take(1) + topFound).distinctBy { it.id }
                     Playback.prepare(likely)
