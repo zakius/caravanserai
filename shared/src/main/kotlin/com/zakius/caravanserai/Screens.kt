@@ -1298,6 +1298,7 @@ fun SearchScreen() {
     }
     val source = backend
     // A source that searches its own index (Subsonic) answers as you type; others search on Enter.
+    var settled by remember(query) { mutableStateOf(!source.searchIsLocal) }
     if (source.searchIsLocal) {
         var lastEdit by remember { mutableStateOf<TimeMark?>(null) }
         LaunchedEffect(query) {
@@ -1306,11 +1307,16 @@ fun SearchScreen() {
             val pause = 150.milliseconds
             val typing = lastEdit?.let { it.elapsedNow() < pause } == true
             lastEdit = if (query.isBlank()) null else TimeSource.Monotonic.markNow()
-            delay(if (typing) pause else 25.milliseconds)
+            val wait = if (typing) pause else 25.milliseconds
+            delay(wait)
             if (query.trim() != submitted) {
                 submitted = query.trim()
                 asTyped = null
             }
+            // A new edit cancels this wait even while the old results are still on screen.
+            // Only a full pause should spend the preload budget or fetch offscreen covers.
+            delay(pause - wait)
+            settled = true
         }
     }
     Column(Modifier.fillMaxSize()) {
@@ -1403,14 +1409,6 @@ fun SearchScreen() {
                         CircularProgressIndicator()
                     }
                 }
-            }
-            // Typing after a pause submits the word's first letters early, so its results show quickly. Preloads
-            // (an hourly budget) and cover prefetches wait until the query has held for the typing pause, so a
-            // prefix the user is still typing past doesn't spend them.
-            val settled by produceState(false, submitted) {
-                value = false
-                delay(150)
-                value = true
             }
             val searchKey = listOf(submitted, filter, asTyped).toString()
             Loader(
