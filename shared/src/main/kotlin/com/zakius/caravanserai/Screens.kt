@@ -1424,15 +1424,17 @@ fun SearchScreen() {
             ) { found ->
                 val songThumbs = remember(local, found) { local.map { it.thumb } + found.items.filter { it.song != null }.map { it.thumb } }
                 val otherThumbs = remember(found) { found.items.filter { it.song == null }.map { it.thumb } }
-                if (settled) {
+                // An edit can settle back on the same results. Prepare them only once.
+                var prepared by remember(found) { mutableStateOf(false) }
+                if (settled || prepared) {
                     PrefetchCovers(songThumbs, 48.dp)
                     PrefetchCovers(otherThumbs, 48.dp)
-                }
-                LaunchedEffect(found, settled) {
-                    if (!settled) return@LaunchedEffect
-                    val topFound = listOfNotNull(found.items.firstOrNull()?.playable)
-                    val likely = (local.take(1) + topFound).distinctBy { it.id }
-                    Playback.prepare(likely)
+                    LaunchedEffect(found) {
+                        prepared = true
+                        val topFound = listOfNotNull(found.items.firstOrNull()?.playable)
+                        val likely = (local.take(1) + topFound).distinctBy { it.id }
+                        Playback.prepare(likely)
+                    }
                 }
                 LazyColumn(Modifier.fillMaxSize()) {
                     localRows()
