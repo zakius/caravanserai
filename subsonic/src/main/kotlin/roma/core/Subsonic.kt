@@ -48,7 +48,8 @@ object SubsonicIds {
                 i += 1
             }
         }
-        return out.toString(Charsets.UTF_8)
+        // decodeToString, because toString(Charset) needs Android API 33 and this module isn't lint-checked for Android.
+        return out.toByteArray().decodeToString()
     }
 }
 
