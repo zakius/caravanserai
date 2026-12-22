@@ -18,16 +18,32 @@ const val MAX_PACKET_SAMPLES = 5760
 /** Frames of 16-bit PCM read from roma-aac at a time. */
 private const val PCM_READ_FRAMES = 4096
 
-/** A position in a [StreamFile], read forward. */
+/**
+ * A position in a [StreamFile], read forward. The containers are parsed a byte at a time and every [StreamFile.read]
+ * opens the file, so the bytes come through a buffer.
+ */
 class Cursor(private val f: StreamFile, var pos: Long) {
-    private val one = ByteArray(8)
+    private val buf = ByteArray(16 * 1024)
+    private var bufStart = 0L // buf[0]'s position in the file
+    private var bufEnd = 0L
+
+    // Makes buf hold the byte at [at]. Waits for that byte alone, and takes along what has already been downloaded.
+    private fun load(at: Long) {
+        if (at in bufStart until bufEnd) return
+        val n = f.read(at, buf, 0, (f.have - at).coerceIn(1, buf.size.toLong()).toInt())
+        if (n < 1) throw java.io.EOFException()
+        bufStart = at
+        bufEnd = at + n
+    }
 
     fun bytes(n: Int): ByteArray {
         val b = ByteArray(n)
         var got = 0
         while (got < n) {
-            val m = f.read(pos + got, b, got, n - got)
-            if (m <= 0) throw java.io.EOFException()
+            val at = pos + got
+            load(at)
+            val m = minOf((bufEnd - at).toInt(), n - got)
+            System.arraycopy(buf, (at - bufStart).toInt(), b, got, m)
             got += m
         }
         pos += n
@@ -35,9 +51,10 @@ class Cursor(private val f: StreamFile, var pos: Long) {
     }
 
     fun u8(): Int {
-        if (f.read(pos, one, 0, 1) < 1) throw java.io.EOFException()
+        load(pos)
+        val byte = buf[(pos - bufStart).toInt()]
         pos++
-        return one[0].toInt() and 0xff
+        return byte.toInt() and 0xff
     }
 
     /** An unsigned big-endian 32-bit number. */
