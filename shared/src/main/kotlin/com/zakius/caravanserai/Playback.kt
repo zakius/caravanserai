@@ -377,6 +377,12 @@ object Playback {
         player.volume = baseVolume
     }
 
+    /** Called when the source learned its songs' loudness, for a song that was loaded before that. */
+    fun loudnessKnown() {
+        val id = current()?.song?.id
+        if (id != null && pending == null && opening == null) applyLoudness(id)
+    }
+
     private var baseVolume = 1f
 
     fun current(): Entry? = player.currentEntry

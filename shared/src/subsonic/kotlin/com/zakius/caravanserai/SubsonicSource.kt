@@ -207,7 +207,10 @@ object SubsonicSource : Source {
         library = l
         client?.oasis = l.index.lists(SubsonicClient.OASIS)
         Playback.markLiked(l.index.songs.filter { it.starred }.map { SubsonicIds.encode(it.id) })
-        postMain { changes++ }
+        postMain {
+            changes++
+            Playback.loudnessKnown()
+        }
     }
 
     /** The library, romanized as the settings say now. Read from disk, else synced first. Off the main thread. */
