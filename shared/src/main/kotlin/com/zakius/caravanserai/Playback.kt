@@ -35,6 +35,8 @@ import roma.core.romanizeLyrics
 import roma.core.shouldScrobble
 import kotlinx.serialization.Serializable
 import java.io.File
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import kotlin.math.pow
 import kotlin.math.roundToInt
 
@@ -937,7 +939,8 @@ object Playback {
     private fun writeAtomically(f: File, text: String) {
         val tmp = File(f.path + ".tmp")
         tmp.writeText(text)
-        tmp.renameTo(f)
+        // Not File.renameTo, which on Windows never replaces a file. A failed move is made up for by the next save.
+        runCatching { Files.move(tmp.toPath(), f.toPath(), StandardCopyOption.REPLACE_EXISTING) }
     }
 
     private var restoreRead: java.util.concurrent.FutureTask<Restored?>? = null

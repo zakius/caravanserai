@@ -171,7 +171,8 @@ object Streams {
             val fallbackLines = fallback.entries.joinToString("") { (id, at) -> "$id X $at\n" }
             val tmp = File(f.path + ".tmp")
             tmp.writeText(loudLines + fallbackLines)
-            tmp.renameTo(f)
+            // Not File.renameTo, which on Windows never replaces a file.
+            runCatching { java.nio.file.Files.move(tmp.toPath(), f.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING) }
         }
         file = f
     }
