@@ -26,6 +26,8 @@ class SubsonicTest {
     // getOpenSubsonicExtensions answers with this HTTP status and no Subsonic body, like a proxy's 503 or a plain
     // server's 404.
     private var extensionsHttp: Int? = null
+    // The first page holds a video.
+    private var video = false
     // An empty search3 finds nothing, as on Airsonic.
     private var emptySearch = false
     private val songs = (1..7).map { n ->
@@ -71,7 +73,9 @@ class SubsonicTest {
                         val latin = p("romanization") == "both"
                         val page = songs.drop(offset).take(p("songCount")!!.toInt())
                         val listed = page.map { song ->
-                            if (latin && "駆ける 2" !in song) {
+                            if (video && "tr-2" in song) {
+                                song.replace("}", ""","isVideo":true}""")
+                            } else if (latin && "駆ける 2" !in song) {
                                 song.replace("}", ""","titleLatin":"Yoru ni Kakeru","albumLatin":"za bukku"}""")
                             } else {
                                 song
@@ -223,6 +227,13 @@ class SubsonicTest {
         assertEquals("YOASOBI", index.artists.single().name)
         assertEquals(203, index.songs[2].duration)
         assertEquals(true, index.serverScrobbles)
+    }
+
+    /** Videos aren't songs, and a page that holds one isn't the last page for it. */
+    @Test fun syncGoesOnPastAVideo() {
+        video = true
+        val index = SubsonicClient(url, "admin", "secret").sync(page = 3)
+        assertEquals(listOf("tr-1", "tr-3", "tr-4", "tr-5", "tr-6", "tr-7"), index.songs.map { it.id })
     }
 
     @Test fun searchAsksForOneKindOnly() {
