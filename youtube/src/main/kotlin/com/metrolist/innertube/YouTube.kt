@@ -352,19 +352,9 @@ object YouTube {
                             client = WEB_REMIX,
                             continuation = continuation,
                         ).body<BrowseResponse>()
-                val appended =
-                    response.onResponseReceivedActions
-                        ?.firstOrNull()
-                        ?.appendContinuationItemsAction
-                        ?.continuationItems
-                        .orEmpty()
-                songs += appended.getItems().mapNotNull { AlbumPage.getSong(it, album) }
-                continuation =
-                    response.continuationContents
-                        ?.musicPlaylistShelfContinuation
-                        ?.continuations
-                        ?.getContinuation()
-                        ?: appended.getContinuation()
+                val (contents, next) = response.continued()
+                songs += contents.getItems().mapNotNull { AlbumPage.getSong(it, album) }
+                continuation = next
             }
             songs
         }
@@ -684,53 +674,10 @@ object YouTube {
                         setLogin = true,
                     ).body<BrowseResponse>()
 
-            val mainContents: List<MusicShelfRenderer.Content> =
-                response.continuationContents
-                    ?.sectionListContinuation
-                    ?.contents
-                    ?.mapNotNull { content: SectionListRenderer.Content ->
-                        content.musicPlaylistShelfRenderer?.contents
-                            ?: content.musicShelfRenderer?.contents
-                    }
-                    ?.flatten()
-                    ?: emptyList()
-
-            val shelfContents: List<MusicShelfRenderer.Content> =
-                response.continuationContents?.musicPlaylistShelfContinuation?.contents ?: emptyList()
-
-            val musicShelfContinuationContents: List<MusicShelfRenderer.Content> =
-                response.continuationContents?.musicShelfContinuation?.contents ?: emptyList()
-
-            val appendedContents: List<MusicShelfRenderer.Content> =
-                response.onResponseReceivedActions
-                    .orEmpty()
-                    .flatMap { it.appendContinuationItemsAction?.continuationItems.orEmpty() }
-
-            val allContents = mainContents + shelfContents + musicShelfContinuationContents + appendedContents
-
-            val songs =
-                allContents
-                    .mapNotNull { content: MusicShelfRenderer.Content -> content.musicResponsiveListItemRenderer }
-                    .mapNotNull { renderer -> PlaylistPage.fromMusicResponsiveListItemRenderer(renderer) }
-
-            val nextContinuation =
-                response.continuationContents
-                    ?.sectionListContinuation
-                    ?.continuations
-                    ?.getContinuation()
-                    ?: response.continuationContents
-                        ?.musicPlaylistShelfContinuation
-                        ?.continuations
-                        ?.getContinuation()
-                    ?: response.continuationContents
-                        ?.musicShelfContinuation
-                        ?.continuations
-                        ?.getContinuation()
-                    ?: appendedContents.getContinuation()
-
+            val (contents, next) = response.continued()
             PlaylistContinuationPage(
-                songs = songs,
-                continuation = nextContinuation,
+                songs = contents.getItems().mapNotNull { PlaylistPage.fromMusicResponsiveListItemRenderer(it) },
+                continuation = next,
             )
         }
 
