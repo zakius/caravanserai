@@ -498,7 +498,8 @@ object Playback {
 
     /** Next, Previous and queue taps: the current song keeps playing until the target's first bytes are cached. */
     fun skipTo(index: Int) {
-        val song = player.entryAt(index)?.song ?: return
+        val entry = player.entryAt(index) ?: return
+        val song = entry.song
         song.thumb?.let { Images.prefetch(bigThumb(it), BIG_PX) }
         pendingJob?.cancel()
         opening = null
@@ -521,9 +522,16 @@ object Playback {
             pending = null
             duck(false)
             // The queue may have been edited meanwhile, which moves the song or takes it out.
-            val moved = songAt(index)?.id != song.id
-            val target = if (moved) entries().indexOfFirst { it.song.id == song.id } else index
-            if (target >= 0) player.seekTo(target, 0)
+            // The entry is looked for, not its song, which can be in the queue twice. A romanization change replaces the
+            // entries but keeps their places.
+            var target = entries().indexOfFirst { it === entry }
+            if (target < 0 && songAt(index)?.id == song.id) target = index
+            if (target >= 0) {
+                player.seekTo(target, 0)
+            } else {
+                // Not the song shown while it was prepared, so its lyrics give way again.
+                current()?.let { loadLyrics(it.song) }
+            }
             syncUiState()
         }
     }
