@@ -186,15 +186,18 @@ object SubsonicSource : Source {
 
     private fun romanize(i: SubsonicIndex): Library {
         val r = Store.romanizer
+        // Taken before the work: a setting changed meanwhile makes the result stale, and lib() then romanizes again.
+        val version = Store.romanizationVersion
+        val stamp = stamp(i)
         val l = Library(
             i,
             i.songs.map { r.song(it) },
             i.albums.map { r.item(it) },
             i.artists.map { r.item(it) },
-            Store.romanizationVersion,
+            version,
         )
         runCatching {
-            val romanized = Romanized(stamp(i), l.songs, l.albums, l.artists)
+            val romanized = Romanized(stamp, l.songs, l.albums, l.artists)
             File(dir, "romanized.json").writeText(Store.json.encodeToString(romanized))
         }
         return l

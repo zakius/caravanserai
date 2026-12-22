@@ -1249,14 +1249,17 @@ object Playback {
     }
 
     private fun romanize(s: Song, raw: LyricsResult): LyricsState {
+        // Named before the work: a setting changed meanwhile makes the result stale, and it mustn't be kept as current.
+        val file = romanizedFile(s.id)
+        val key = romanizedKey(s.id)
         val siblings = listOf(s.artistOriginal) + listOfNotNull(s.album?.name?.original)
         val done = Store.romanizer.romanizeLyrics(raw.lyrics, siblings, s.id)
         runCatching {
             val result = LyricsResult(done, raw.translations, raw.rule)
-            romanizedFile(s.id).writeText(Store.json.encodeToString(result))
+            file.writeText(Store.json.encodeToString(result))
         }
         val state = LyricsState(s.id, done, raw.translations)
-        synchronized(romanizedCache) { romanizedCache[romanizedKey(s.id)] = state }
+        synchronized(romanizedCache) { romanizedCache[key] = state }
         return state
     }
 
