@@ -151,10 +151,10 @@ object YouTubeMusic : Source {
         val all = first.items.mapNotNull { Store.romanizer.item(it) }.toMutableList()
         var cont = first.continuation
         // ponytail: stops at 50 pages (about 1,250 items). Raise it if a library is bigger.
-        repeat(50) {
-            val c = cont ?: return@repeat
+        for (page in 1..50) {
+            val c = cont ?: break
             partial(all.toList())
-            val more = YouTube.libraryContinuation(c).getOrNull() ?: return@repeat
+            val more = YouTube.libraryContinuation(c).getOrNull() ?: break
             all.addAll(more.items.mapNotNull { Store.romanizer.item(it) })
             cont = more.continuation
         }
@@ -190,10 +190,10 @@ object YouTubeMusic : Source {
                 add(pl.songs)
                 var cont = pl.songsContinuation
                 // ponytail: loads at most 10 continuation pages (about 1000 songs). Page on scroll if libraries get bigger.
-                repeat(10) {
-                    val c = cont ?: return@repeat
+                for (page in 1..10) {
+                    val c = cont ?: break
                     partial(Detail(title, author, pl.playlist.thumbnail, songs.toList(), emptyList()))
-                    val more = YouTube.playlistContinuation(c).getOrNull() ?: return@repeat
+                    val more = YouTube.playlistContinuation(c).getOrNull() ?: break
                     add(more.songs)
                     cont = more.continuation
                 }
