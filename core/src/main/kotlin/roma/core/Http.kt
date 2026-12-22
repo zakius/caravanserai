@@ -10,6 +10,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.IOException
+import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.SocketTimeoutException
 import java.net.URI
@@ -124,11 +125,17 @@ private fun exchange(c: HttpURLConnection, body: ByteArray?, maxBytes: Int, erro
         received?.close()
         return HttpResponse(status, c.headerFields, ByteArray(0))
     }
-    val gzipped = c.requestMethod != "HEAD" && c.contentEncoding.equals("gzip", ignoreCase = true)
-    val stream = if (gzipped) GZIPInputStream(received) else received
+    // These have no body, though their headers may describe one: a HEAD answer gives the length a GET would have.
+    if (c.requestMethod == "HEAD" || status == 204 || status == 304) {
+        received.close()
+        return HttpResponse(status, c.headerFields, ByteArray(0))
+    }
+    val gzipped = c.contentEncoding.equals("gzip", ignoreCase = true)
+    val stream = if (gzipped) unpacked(received) else received
     stream.use { input ->
         val declared = c.contentLengthLong
-        if (stopWhen == null && declared > maxBytes) throw ResponseTooLargeException(maxBytes)
+        // A gzipped body's declared length is its packed one, which for a few bytes is longer than the text.
+        if (stopWhen == null && !gzipped && declared > maxBytes) throw ResponseTooLargeException(maxBytes)
         // A read that stops early usually ends well before a full page's declared length, so it grows into it instead.
         val earlyStopCap = if (stopWhen != null) 64L * 1024 else Long.MAX_VALUE
         val initialSize = minOf(maxOf(declared, 8192L), maxBytes.toLong(), earlyStopCap)
@@ -161,3 +168,12 @@ private fun exchange(c: HttpURLConnection, body: ByteArray?, maxBytes: Int, erro
         return HttpResponse(status, c.headerFields, read)
     }
 }
+
+/** GZIPInputStream reads the header at once, so a body that isn't gzip fails here, before anything would close it. */
+private fun unpacked(received: InputStream): InputStream =
+    try {
+        GZIPInputStream(received)
+    } catch (e: IOException) {
+        received.close()
+        throw e
+    }
