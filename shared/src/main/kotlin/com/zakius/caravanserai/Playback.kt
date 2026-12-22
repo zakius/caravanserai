@@ -1356,6 +1356,8 @@ object Playback {
     }
 
     private fun countPlayed() {
+        // A song restored after a restart starts when Play is pressed, not when the app opened.
+        if (playedHalfSeconds == 0) startedAt = System.currentTimeMillis() / 1000
         playedHalfSeconds++
         val s = current()?.song ?: return
         val duration = if (s.durationSec > 0) s.durationSec else (player.duration / 1000).toInt()
