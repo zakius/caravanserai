@@ -77,6 +77,28 @@ class StreamFileTest {
         assertEquals(2, requests)
     }
 
+    /** A download ahead that broke off isn't a downloaded song. */
+    @Test fun brokenDownloadIsNotTheWholeSong() {
+        val player = QueuePlayer { SilentEngine }
+        served({ ex ->
+            ex.responseHeaders["Content-Range"] = "bytes 0-999/1000"
+            ex.sendResponseHeaders(206, 1000)
+            ex.responseBody.write(ByteArray(400))
+        }) {
+            assertTrue(runCatching { player.precache("cut", -1) }.isFailure)
+            assertFalse(player.fullyCached("cut"))
+        }
+    }
+
+    private object SilentEngine : QueuePlayer.Engine {
+        override fun load(id: String?, atMs: Long, play: Boolean, gapless: Boolean) {}
+        override fun seek(ms: Long) {}
+        override fun play(on: Boolean) {}
+        override fun positionMs() = 0L
+        override val durationMs = -1L
+        override var volume = 1f
+    }
+
     /** A Subsonic error, which comes with HTTP 200, isn't kept as the song. */
     @Test fun errorAnswerIsNotTheSong() {
         served({ ex ->

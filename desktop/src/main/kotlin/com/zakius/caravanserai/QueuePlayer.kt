@@ -258,7 +258,7 @@ open class QueuePlayer(engine: (QueuePlayer) -> Engine) : AudioPlayer {
     override fun precache(id: String, bytes: Long) {
         val f = StreamFile.of(id)
         f.fill(bytes)
-        check(f.have > 0) { "Couldn't download $id" }
+        check(if (bytes < 0) f.complete else f.have > 0) { "Couldn't download $id" }
     }
 
     override fun fullyCached(id: String) = StreamFile.of(id).complete
