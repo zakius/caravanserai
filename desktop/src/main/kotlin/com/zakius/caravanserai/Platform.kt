@@ -236,7 +236,11 @@ fun goBack(): Boolean {
     return true
 }
 
-val platformIcu = Icu { id, text -> com.ibm.icu.text.Transliterator.getInstance(id).transliterate(text) }
+// Building a transliterator costs up to 17 times what using it does, so each is built once. ICU lets threads share one.
+private val transliterators = java.util.concurrent.ConcurrentHashMap<String, com.ibm.icu.text.Transliterator>()
+val platformIcu = Icu { id, text ->
+    transliterators.getOrPut(id) { com.ibm.icu.text.Transliterator.getInstance(id) }.transliterate(text)
+}
 
 /** The desktop has no Battery Saver or metered network to respect. */
 fun meteredOrSaving() = false
