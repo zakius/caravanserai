@@ -16,11 +16,13 @@ fun parseCookieString(cookie: String): Map<String, String> =
         }
         .toMap()
 
+private val TIME_SEPARATOR = Regex("[:.,]")
+
 fun String.parseTime(): Int? {
     try {
         // YouTube Music returns duration with locale-dependent separators
         // (":" en-US, "." some locales, "," EU). Accept all.
-        val parts = split(Regex("[:.,]")).map { it.toInt() }
+        val parts = split(TIME_SEPARATOR).map { it.toInt() }
         if (parts.size == 2) {
             return parts[0] * 60 + parts[1]
         }

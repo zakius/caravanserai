@@ -438,10 +438,13 @@ fun JsonElement?.str(): String? {
 fun JsonElement?.obj(): JsonObject? = this as? JsonObject
 fun JsonElement?.arr(): JsonArray? = this as? JsonArray
 
+private val TITLE_BRACKETS = Regex("""[(\[（【].*?[)\]）】]""")
+private val SPACES_AND_PUNCTUATION = Regex("""[\s\p{P}]+""")
+
 private fun foldTitle(s: String): String {
     val plain = Romanizer.stripMarks(s).lowercase()
-    val withoutBrackets = plain.replace(Regex("""[(\[（【].*?[)\]）】]"""), "")
-    return withoutBrackets.replace(Regex("""[\s\p{P}]+"""), "")
+    val withoutBrackets = plain.replace(TITLE_BRACKETS, "")
+    return withoutBrackets.replace(SPACES_AND_PUNCTUATION, "")
 }
 
 /** Same song title, ignoring case, spaces, punctuation and bracketed extras such as "(TV Size)". */

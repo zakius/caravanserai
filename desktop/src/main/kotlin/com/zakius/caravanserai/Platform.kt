@@ -410,12 +410,14 @@ fun OutlinedTextField(
 /** A queue entry as QueuePlayer holds it: the entry itself. */
 typealias QueueItem = Entry
 
+private val LINE_BREAK = Regex("<br\\s*/?>", RegexOption.IGNORE_CASE)
+private val TAG = Regex("<[^>]+>")
 private val ENTITY = Regex("&(#x[0-9a-fA-F]+|#\\d+|amp|lt|gt|quot|apos|nbsp|#39);")
 
 /** A comment's HTML as plain text: line breaks kept, tags dropped, entities decoded. */
 fun htmlToText(html: String): String {
-    val withBreaks = html.replace(Regex("<br\\s*/?>", RegexOption.IGNORE_CASE), "\n")
-    val withoutTags = withBreaks.replace(Regex("<[^>]+>"), "")
+    val withBreaks = html.replace(LINE_BREAK, "\n")
+    val withoutTags = withBreaks.replace(TAG, "")
     return withoutTags.replace(ENTITY) { m ->
         when (val e = m.groupValues[1]) {
             "amp" -> "&"

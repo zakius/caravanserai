@@ -366,7 +366,7 @@ class Romanizer(
     // they are.
     private fun other(s: String, title: Boolean, cyrLang: String, words: Map<String, String> = emptyMap()): String {
         val out = StringBuilder()
-        for (chunk in Regex("""\s+|\S+""").findAll(s).map { it.value }) {
+        for (chunk in SPACES_OR_WORD.findAll(s).map { it.value }) {
             if (chunk.isBlank() || stylized(chunk)) {
                 out.append(chunk)
                 continue
@@ -720,7 +720,7 @@ class Romanizer(
      */
     fun pieces(line: String, siblings: List<String> = emptyList()): List<String> {
         if (!isJapanese(normalize(line), siblings)) {
-            val words = Regex("""^\s*\S+\s*|\S+\s*""").findAll(line).map { it.value }.toList()
+            val words = WORD_WITH_SPACES.findAll(line).map { it.value }.toList()
             return words.ifEmpty { listOf(line) }
         }
         val out = ArrayList<String>()
@@ -1002,7 +1002,7 @@ class Romanizer(
                 has("єїґі") -> "uk"
                 has("ѓќѕ") -> "mk"
                 has("ђјљњћџ") -> "sr"
-                Regex("ъ[бвгджзйклмнпрстфхцчшщ]").containsMatchIn(t) && !has("ыэё") -> "bg"
+                BULGARIAN_HARD_SIGN.containsMatchIn(t) && !has("ыэё") -> "bg"
                 else -> "ru"
             }
         }
@@ -1046,7 +1046,26 @@ class Romanizer(
             return code?.toChar()
         }
 
+        // Every pattern here is compiled once: romanizing runs per name and per karaoke word, and compiling one costs more
+        // than matching it, most of all on Android.
         private val NONSPACING_MARKS = Regex("\\p{Mn}+")
+        private val SPACES_OR_WORD = Regex("""\s+|\S+""")
+        private val WORD_WITH_SPACES = Regex("""^\s*\S+\s*|\S+\s*""")
+        private val BULGARIAN_HARD_SIGN = Regex("ъ[бвгджзйклмнпрстфхцчшщ]")
+        private val WIDE_PAREN_OPEN = Regex("(?<=\\S)（")
+        private val WIDE_PAREN_CLOSE = Regex("）(?=[^\\s)）])")
+        private val WIDTH_FORMS = Regex("[\\uFF00-\\uFFEF]+")
+        private val LONG_MARK_AS_KANJI = Regex("(?<=[ァ-ヺ])[一—―－‐](?=[ァ-ヺ]|[^\\p{IsHan}]|$)")
+        private val LONG_MARK_AS_HYPHEN = Regex("(?<=[ァ-ヺ])-(?=[ァ-ヺ])")
+        private val AFTER_DASH = Regex("""^(.+?) (?:-|/) (.+)$""")
+        private val IN_PARENS = Regex("""^(.+?)\s*\(([^()]+)\)$""")
+        private val PARENS = Regex("""\(.*?\)""")
+        private val COMMA_BEFORE_WORD = Regex("、(?=\\p{L})")
+        private val STOP_BEFORE_WORD = Regex("。(?=\\p{L})")
+        private val QUOTE_AFTER_WORD = Regex("(?<=[\\p{L}\\p{N}])[「『]")
+        private val QUOTE_BEFORE_WORD = Regex("[」』](?=[\\p{L}\\p{N}])")
+        private val QUOTE = Regex("[「」『』]")
+        private val DOT_BETWEEN_WORDS = Regex("(?<=\\p{L})・(?=\\p{L})")
 
         fun stripMarks(s: String) = Normalizer.normalize(s, Normalizer.Form.NFD).replace(NONSPACING_MARKS, "")
 
@@ -1056,8 +1075,10 @@ class Romanizer(
          * A full-width parenthesis carries its own spacing, so it gets a space next to a word: テトリス（feat. X）.
          */
         fun normalize(s: String): String {
-            val spaced = s.replace(Regex("(?<=\\S)（"), " （").replace(Regex("）(?=[^\\s)）])"), "） ")
-            val folded = Regex("[\\uFF00-\\uFFEF]+").replace(spaced) { Normalizer.normalize(it.value, Normalizer.Form.NFKC) }
+            // Every pattern below needs a katakana or full-width character, and most names have none.
+            if (s.all { it < 'ァ' }) return s
+            val spaced = s.replace(WIDE_PAREN_OPEN, " （").replace(WIDE_PAREN_CLOSE, "） ")
+            val folded = WIDTH_FORMS.replace(spaced) { Normalizer.normalize(it.value, Normalizer.Form.NFKC) }
             return longVowelMarks(folded)
         }
 
@@ -1066,16 +1087,16 @@ class Romanizer(
          * ブル一ライト. After katakana, and not before a kanji (カード一枚 is "one card"), those mean ー.
          */
         private fun longVowelMarks(s: String) = s
-            .replace(Regex("(?<=[ァ-ヺ])[一—―－‐](?=[ァ-ヺ]|[^\\p{IsHan}]|$)"), "ー")
-            .replace(Regex("(?<=[ァ-ヺ])-(?=[ァ-ヺ])"), "ー")
+            .replace(LONG_MARK_AS_KANJI, "ー")
+            .replace(LONG_MARK_AS_HYPHEN, "ー")
 
         /** "スピカ - Spica" → "Spica": the Latin form a title carries after " - ", " / " or in parentheses. */
         fun ownLatin(s: String): String? {
             val n = normalize(s)
-            val m = Regex("""^(.+?) (?:-|/) (.+)$""").find(n) ?: Regex("""^(.+?)\s*\(([^()]+)\)$""").find(n) ?: return null
+            val m = AFTER_DASH.find(n) ?: IN_PARENS.find(n) ?: return null
             val (left, right) = m.destructured
             // The tag check skips the Latin part's own brackets: "すずめ - Suzume (feat. Toaka)" is still "Suzume (feat. Toaka)".
-            val tagged = VERSION_TAG.containsMatchIn(right.replace(Regex("""\(.*?\)"""), ""))
+            val tagged = VERSION_TAG.containsMatchIn(right.replace(PARENS, ""))
             if (!hasNonLatin(left) || hasNonLatin(right) || right.none { it.isLetter() } || tagged) return null
             return right.trim()
         }
@@ -1095,14 +1116,14 @@ class Romanizer(
 
         // Turns 、。「」『』・～ into Latin punctuation. ・ becomes a space only between words, so (´・ω・`) keeps it.
         private fun punctuation(s: String): String = s
-            .replace(Regex("、(?=\\p{L})"), ", ")
+            .replace(COMMA_BEFORE_WORD, ", ")
             .replace('、', ',')
-            .replace(Regex("。(?=\\p{L})"), ". ")
+            .replace(STOP_BEFORE_WORD, ". ")
             .replace('。', '.')
-            .replace(Regex("(?<=[\\p{L}\\p{N}])[「『]"), " \"")
-            .replace(Regex("[」』](?=[\\p{L}\\p{N}])"), "\" ")
-            .replace(Regex("[「」『』]"), "\"")
-            .replace(Regex("(?<=\\p{L})・(?=\\p{L})"), " ")
+            .replace(QUOTE_AFTER_WORD, " \"")
+            .replace(QUOTE_BEFORE_WORD, "\" ")
+            .replace(QUOTE, "\"")
+            .replace(DOT_BETWEEN_WORDS, " ")
             .replace('〜', '~')
             .replace('～', '~')
 
