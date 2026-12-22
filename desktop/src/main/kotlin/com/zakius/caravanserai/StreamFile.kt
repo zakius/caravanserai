@@ -71,6 +71,8 @@ class StreamFile private constructor(val id: String) {
                 if (length > 0) setTotal(length)
             }
             if (rangeTotal != null) setTotal(rangeTotal)
+            val length = c.contentLengthLong
+            var received = 0L
             RandomAccessFile(file, "rw").use { out ->
                 out.seek(have)
                 c.inputStream.use { input ->
@@ -79,12 +81,15 @@ class StreamFile private constructor(val id: String) {
                         val n = input.read(buf)
                         if (n < 0) break
                         out.write(buf, 0, n)
+                        received += n
                         synchronized(lock) {
                             have += n
                             lock.notifyAll()
                         }
                     }
                 }
+                // HttpURLConnection reports a connection that closed early as the end.
+                if (received < length) throw java.net.SocketException("The download broke off")
                 // A stream without a length (a transcoded one) is complete when it ends, unless only a part was sent.
                 if (total < 0 && (limit < 0 || code == 200)) setTotal(have)
             }
@@ -197,7 +202,7 @@ private const val OFFLINE_TRIES = 300
 private const val OTHER_TRIES = 3
 
 /**
- * [f] with Media3's patience: with no connection it is tried again every 2 s for up to 10 minutes, other errors 3
+ * [f] with Media3's patience: with no connection it is tried again at once and then every 2 s for up to 10 minutes, other errors 3
  * times, a refused URL not at all (Playback looks it up again). Null once [stop] says nobody waits any more.
  */
 fun <T> retrying(stop: () -> Boolean, f: () -> T): T? {
@@ -212,7 +217,8 @@ fun <T> retrying(stop: () -> Boolean, f: () -> T): T? {
             if (e is StreamRefused) throw e
             val limit = if (noConnection(e)) OFFLINE_TRIES else OTHER_TRIES
             if (tries > limit) throw e
-            Thread.sleep(2_000)
+            // At once the first time: the error may date from long before the reader got here.
+            if (tries > 1) Thread.sleep(2_000)
         }
     }
 }

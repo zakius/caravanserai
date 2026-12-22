@@ -56,13 +56,15 @@ class StreamFileTest {
         val song = resource("tone-fragmented.m4a")
         val expected = packets(demuxer(cached("whole", song))!!)
         var requests = 0
+        var resumedFrom = 0
         served({ ex ->
             val from = ex.requestHeaders.getFirst("Range").removePrefix("bytes=").substringBefore('-').toInt()
             requests++
+            resumedFrom = from
             ex.responseHeaders["Content-Range"] = "bytes $from-${song.size - 1}/${song.size}"
             ex.sendResponseHeaders(206, (song.size - from).toLong())
-            // The first answer breaks off inside a packet.
-            ex.responseBody.write(song, from, if (requests == 1) 3001 else song.size - from)
+            // The first answer breaks off inside the fourth fragment's first packet, which starts at 3122.
+            ex.responseBody.write(song, from, if (requests == 1) 3150 else song.size - from)
         }) {
             val url = StreamFile.urlOf
             var lookups = 0
@@ -75,6 +77,7 @@ class StreamFileTest {
             assertEquals(3, lookups)
         }
         assertEquals(2, requests)
+        assertEquals(3150, resumedFrom)
     }
 
     /** A download that the old server answers only after the cache was cleared leaves nothing behind. */
