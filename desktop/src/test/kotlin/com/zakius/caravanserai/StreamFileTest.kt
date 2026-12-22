@@ -77,6 +77,22 @@ class StreamFileTest {
         assertEquals(2, requests)
     }
 
+    /** A server that transcodes knows no length and ignores Range: the first request already brings the whole song. */
+    @Test fun transcodedSongDownloadsOnce() {
+        var requests = 0
+        served({ ex ->
+            requests++
+            ex.sendResponseHeaders(200, 0) // 0 means chunked, without a length
+            ex.responseBody.write(ByteArray(50_000) { 7 })
+        }) {
+            val f = StreamFile.of("transcoded")
+            f.fill(32 * 1024)
+            assertTrue(f.complete)
+            assertEquals(50_000, f.read(0, ByteArray(60_000), 0, 60_000))
+        }
+        assertEquals(1, requests)
+    }
+
     /** A download ahead that broke off isn't a downloaded song. */
     @Test fun brokenDownloadIsNotTheWholeSong() {
         val player = QueuePlayer { SilentEngine }

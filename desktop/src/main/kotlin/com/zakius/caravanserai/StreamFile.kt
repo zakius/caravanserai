@@ -83,8 +83,8 @@ class StreamFile private constructor(val id: String) {
                         }
                     }
                 }
-                // A stream without a length (a transcoded one) is complete when it ends.
-                if (total < 0 && limit < 0) setTotal(have)
+                // A stream without a length (a transcoded one) is complete when it ends, unless only a part was sent.
+                if (total < 0 && (limit < 0 || code == 200)) setTotal(have)
             }
         } catch (e: IOException) {
             failure = e
