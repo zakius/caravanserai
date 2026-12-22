@@ -603,6 +603,8 @@ object Playback {
         guessJob?.cancel()
         guessJob = scope.launch {
             for (s in songs.take(GUESS_SONGS)) {
+                // Costs nothing, so it doesn't count.
+                if (s.id in precachedIds) continue
                 val now = System.currentTimeMillis()
                 while (guessTimes.isNotEmpty() && now - guessTimes.first() > 60 * 60 * 1000) {
                     guessTimes.removeFirst()
@@ -733,18 +735,18 @@ object Playback {
             }
             var fresh = emptyList<Song>()
             // A page can be all filtered out, so a few continuations are tried before giving up.
-            repeat(4) {
-                if (fresh.isNotEmpty()) return@repeat
+            for (attempt in 1..4) {
                 // A continuation saved before a restart may have expired. Then the radio's pages start over, and
                 // the songs already queued are filtered out.
                 val page = backend.radio(seed, continuation)
                 if (page == null) {
                     continuation = null
-                    return@repeat
+                    continue
                 }
                 continuation = page.next
                 fresh = filterRadio(page.songs, seed, r, already, Store.bans(), settings)
-                if (continuation == null) return@repeat
+                // Without a next page, another try would only get this one again.
+                if (fresh.isNotEmpty() || continuation == null) break
             }
             fresh
         }
