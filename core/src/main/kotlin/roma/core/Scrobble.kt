@@ -103,7 +103,7 @@ class ScrobbleQueue(private val file: File) {
     private fun save(list: List<Scrobble>) {
         val tmp = File(file.path + ".tmp")
         tmp.writeText(Json.encodeToString(list))
-        Files.move(tmp.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING)
+        Files.move(tmp.toPath(), file.toPath(), StandardCopyOption.ATOMIC_MOVE)
     }
 
     /**
@@ -125,7 +125,11 @@ class ScrobbleQueue(private val file: File) {
             val (batch, clearedBefore) = synchronized(this) { load().take(BATCH_SIZE) to cleared }
             if (batch.isEmpty()) return
             val done = send(batch).coerceIn(0, batch.size)
-            synchronized(this) { if (cleared == clearedBefore) save(load().drop(done)) }
+            synchronized(this) {
+                // What was added since belongs to another server, which [send] doesn't know.
+                if (cleared != clearedBefore) return
+                save(load().drop(done))
+            }
             if (done < batch.size) return
         }
     }
