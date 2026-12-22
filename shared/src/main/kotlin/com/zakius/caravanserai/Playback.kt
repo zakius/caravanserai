@@ -459,7 +459,10 @@ object Playback {
             withTimeoutOrNull(8_000) { precacheAsync(song.id).await() }
             pending = null
             duck(false)
-            if (index < player.mediaItemCount) player.seekTo(index, 0)
+            // The queue may have been edited meanwhile, which moves the song or takes it out.
+            val moved = songAt(index)?.id != song.id
+            val target = if (moved) entries().indexOfFirst { it.song.id == song.id } else index
+            if (target >= 0) player.seekTo(target, 0)
             syncUiState()
         }
     }
