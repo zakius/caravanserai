@@ -275,7 +275,10 @@ object Playback {
                     delay(500)
                     if (player.isPlaying) {
                         clock++
-                        countPlayed()
+                        // A song that waits for the network counts as playing on the desktop, but its position stands.
+                        val at = player.currentPosition
+                        if (at != countedAt) countPlayed()
+                        countedAt = at
                         // Every 10 s, so a killed app loses at most that much.
                         if (clock % 20 == 0) savePosition()
                     } else if (sleepAt != 0L) {
@@ -1396,6 +1399,7 @@ object Playback {
     }
 
     private var playedHalfSeconds = 0
+    private var countedAt = -1L
     private var scrobbled = false
     private var startedAt = 0L
 
