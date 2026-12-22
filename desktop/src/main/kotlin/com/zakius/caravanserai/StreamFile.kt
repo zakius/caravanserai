@@ -49,6 +49,8 @@ class StreamFile private constructor(val id: String) {
             // A Range on every request: without one some servers throttle the download to a trickle.
             c.setRequestProperty("Range", "bytes=$have-" + if (limit >= 0) "${limit - 1}" else "")
             val code = c.responseCode
+            // The cache was cleared meanwhile, for another server whose song this isn't.
+            if (open[id] !== this) throw IOException("$id is no longer cached here")
             // setTotal writes the length beside the file, so the folder must exist first.
             dir.mkdirs()
             // The total after the slash in "Content-Range: bytes 0-99/N" (or "bytes */N" on a 416).

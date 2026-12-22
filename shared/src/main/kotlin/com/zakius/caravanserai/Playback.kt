@@ -344,22 +344,63 @@ object Playback {
 
     /** Blocking, on the player's loader thread. URLs expire after about 6 hours; reuse them for 5. */
     fun streamUrl(id: String): String {
-        synchronized(urls) {
+        val forgottenBefore = synchronized(urls) {
             val cached = urls[id]
             if (cached != null) {
                 val (url, at) = cached
                 if (System.currentTimeMillis() - at < 5 * 60 * 60 * 1000) return url
             }
+            urlsForgotten
         }
         val url = backend.streamUrl(id, full = fullLookup.remove(id))
-        synchronized(urls) { urls[id] = url to System.currentTimeMillis() }
+        synchronized(urls) { if (urlsForgotten == forgottenBefore) urls[id] = url to System.currentTimeMillis() }
         postMain { applyLoudness(id) }
         return url
     }
 
     /** Forgets every looked-up stream URL, for when the server, its user or the password changed. */
     fun forgetStreamUrls() {
-        synchronized(urls) { urls.clear() }
+        synchronized(urls) {
+            urls.clear()
+            urlsForgotten++
+        }
+    }
+
+    // How many times the URLs were forgotten, so a lookup that began before doesn't keep its URL.
+    private var urlsForgotten = 0
+
+    /**
+     * Empties the queue and what is known of its songs, for when the server or its user changed: another server's song
+     * can have the same id, and would be played and scrobbled in the old one's place.
+     */
+    fun forgetQueue() {
+        for (job in listOf(pendingJob, guessJob, aheadJob, radioJob, lyricsJob)) job?.cancel()
+        pending = null
+        pendingIndex = -1
+        opening = null
+        radioLoading = null
+        radioSeed = null
+        radioContinuation = null
+        related = null
+        mixId = null
+        mixContinuation = null
+        mixPrefetch = null
+        shuffleOrder = null
+        prefetched = null
+        sideWorkFor = null
+        lyrics = null
+        error = null
+        if (player.mediaItemCount > 0) {
+            duck(false)
+            player.pause()
+            player.setMediaItems(emptyList(), 0, 0)
+        }
+        likeChecked.clear()
+        toggled.clear()
+        liked = emptySet()
+        saveLiked()
+        likeChanged()
+        syncUiState(listChanged = true)
     }
 
     /** Deletes the cached songs. */

@@ -77,6 +77,18 @@ class StreamFileTest {
         assertEquals(2, requests)
     }
 
+    /** A download that the old server answers only after the cache was cleared leaves nothing behind. */
+    @Test fun lateAnswerDoesNotRefillClearedCache() {
+        served({ ex ->
+            StreamFile.clear()
+            ex.sendResponseHeaders(200, 100)
+            ex.responseBody.write(ByteArray(100))
+        }) {
+            StreamFile.of("late").fill()
+            assertFalse(File(StreamFile.dir, "late").exists())
+        }
+    }
+
     /** A server that transcodes knows no length and ignores Range: the first request already brings the whole song. */
     @Test fun transcodedSongDownloadsOnce() {
         var requests = 0
