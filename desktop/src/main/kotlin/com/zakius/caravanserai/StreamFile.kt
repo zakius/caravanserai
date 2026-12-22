@@ -57,6 +57,10 @@ class StreamFile private constructor(val id: String) {
             if (code == 416 && rangeTotal != null) setTotal(rangeTotal)
             if (code == 416 && total in 0..have) return
             if (code !in 200..299) throw StreamRefused(code)
+            // A Subsonic server answers a stream it can't give with HTTP 200 and a JSON or XML error, which would be
+            // kept as the song.
+            val type = c.contentType.orEmpty().lowercase()
+            if ("json" in type || "xml" in type || "html" in type) throw IOException("The server sent an error instead of the song")
             // A server that ignores Range sends the whole file, so it is written from the start, with its length if
             // the server gives one.
             if (code == 200) synchronized(lock) {

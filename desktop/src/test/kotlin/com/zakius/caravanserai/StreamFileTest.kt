@@ -77,6 +77,21 @@ class StreamFileTest {
         assertEquals(2, requests)
     }
 
+    /** A Subsonic error, which comes with HTTP 200, isn't kept as the song. */
+    @Test fun errorAnswerIsNotTheSong() {
+        served({ ex ->
+            val error = """{"subsonic-response":{"status":"failed"}}""".toByteArray()
+            ex.responseHeaders["Content-Type"] = "application/json"
+            ex.sendResponseHeaders(200, error.size.toLong())
+            ex.responseBody.write(error)
+        }) {
+            val f = StreamFile.of("refused")
+            f.fill()
+            assertFalse(f.complete)
+            assertEquals(0L, f.have)
+        }
+    }
+
     /** Another server's song with the same id isn't played from the cache after [StreamFile.clear]. */
     @Test fun clearForgetsCompleteSongs() {
         assertTrue(cached("tr-1", ByteArray(10)).complete)

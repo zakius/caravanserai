@@ -145,7 +145,12 @@ class ExoAudio(c: Context) : AudioPlayer {
     init {
         val cacheBytes = 1024L * 1024 * 1024
         cache = SimpleCache(File(c.cacheDir, "audio"), LeastRecentlyUsedCacheEvictor(cacheBytes), StandaloneDatabaseProvider(c))
-        val http = DefaultHttpDataSource.Factory()
+        // A Subsonic server answers a stream it can't give with HTTP 200 and a JSON or XML error, which the cache would
+        // keep as the song.
+        val http = DefaultHttpDataSource.Factory().setContentTypePredicate { type ->
+            val t = type.orEmpty().lowercase()
+            "json" !in t && "xml" !in t && "html" !in t
+        }
         // Media items carry roma://<videoId>. The stream URL is looked up (Playback.streamUrl) only when bytes are
         // needed and not cached.
         val resolving = ResolvingDataSource.Factory(http) { spec ->
