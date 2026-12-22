@@ -172,7 +172,20 @@ fun foldSearch(s: String): String {
     for (i in 0 until stripped.length) {
         val c = stripped[i]
         if (c == '\'' || c == '\u2019' || c == '-' || c.isWhitespace()) continue
-        sb.append(c.lowercaseChar())
+        // The letters whose stroke or shape is part of them, so there was no mark to strip: "lzy" finds Łzy.
+        when (val lower = c.lowercaseChar()) {
+            'ł' -> sb.append('l')
+            'ø' -> sb.append('o')
+            'đ', 'ð' -> sb.append('d')
+            'ħ' -> sb.append('h')
+            'ı' -> sb.append('i')
+            'ŧ' -> sb.append('t')
+            'æ' -> sb.append("ae")
+            'œ' -> sb.append("oe")
+            'þ' -> sb.append("th")
+            'ß' -> sb.append("ss")
+            else -> sb.append(lower)
+        }
     }
     return sb.toString()
 }
