@@ -694,8 +694,10 @@ class WebmDemuxer(private val f: StreamFile) : Demuxer {
 }
 
 /**
- * Fragmented MP4 with one AAC track, as YouTube serves it. First comes moov, with the codec's config and the edit
- * list's lead-in, then sidx, with each fragment's size and length for seeking, then moof and mdat pairs of about 10 s.
+ * MP4 with an AAC track. YouTube serves it fragmented: first comes moov, with the codec's config and the edit list's
+ * lead-in, then sidx, with each fragment's size and length for seeking, then moof and mdat pairs of about 10 s. An
+ * ordinary .m4a from a library has no fragments. Its moov, before or after the mdat, lists every sample's size, time
+ * and place ([samples]). Other tracks (a cover as video, chapters) are skipped.
  */
 class Mp4Demuxer(private val f: StreamFile) : Demuxer {
     private val c = Cursor(f, 0)
@@ -712,13 +714,30 @@ class Mp4Demuxer(private val f: StreamFile) : Demuxer {
     private var defaultSize = 0L
     private val fragments = ArrayList<Pair<Long, Long>>() // start time in the timescale to file position
     private val queue = ArrayDeque<Packet>()
+    private var codec = ""
+    private var samples: SampleTable? = null // null when the file is fragmented
+    private var nextSample = 0
+
+    /** Where each sample is in the file, its size, and its start in the timescale. */
+    private class SampleTable(val positions: LongArray, val sizes: LongArray, val times: LongArray)
+
+    // The sample boxes of the track being read. Empty in a fragmented file.
+    private var sizes = LongArray(0)
+    private var chunks = LongArray(0) // each chunk's position in the file
+    private var chunkRuns = emptyList<Pair<Long, Long>>() // from this chunk (counted from 1), samples per chunk
+    private var durationRuns = emptyList<Pair<Long, Long>>() // this many samples, of this duration
 
     init {
-        while (config == null || fragments.isEmpty() && !c.atEnd) {
+        while (config == null || samples == null && fragments.isEmpty() && !c.atEnd) {
             val at = c.pos
             val (type, size) = box()
             when (type) {
-                "moov" -> moov(at + size)
+                "moov" -> {
+                    moov(at + size)
+                    checkNotNull(config) { "Unsupported codec $codec" }
+                    if (sizes.isNotEmpty()) samples = sampleTable()
+                    c.pos = at + size
+                }
                 "sidx" -> sidx(at, at + size)
                 "moof" -> {
                     c.pos = at
@@ -745,7 +764,11 @@ class Mp4Demuxer(private val f: StreamFile) : Demuxer {
             val at = c.pos
             val (type, size) = box()
             when (type) {
-                "trak", "mdia", "minf", "stbl", "edts", "mvex" -> moov(at + size)
+                "trak" -> if (config == null) {
+                    leadIn = 0
+                    moov(at + size)
+                }
+                "mdia", "minf", "stbl", "edts", "mvex" -> moov(at + size)
                 "mdhd" -> {
                     val version = c.u8()
                     c.pos += 3 // flags
@@ -785,15 +808,69 @@ class Mp4Demuxer(private val f: StreamFile) : Demuxer {
                     c.pos += 8 // version and flags, entry count
                     sampleEntry()
                 }
+                "stsz" -> {
+                    c.pos += 4 // version and flags
+                    val sameSize = c.u32() // 0 when each sample has its own size
+                    val count = c.u32().toInt()
+                    sizes = LongArray(count) { if (sameSize > 0) sameSize else c.u32() }
+                }
+                "stco", "co64" -> {
+                    c.pos += 4 // version and flags
+                    val count = c.u32().toInt()
+                    chunks = LongArray(count) { if (type == "co64") c.u64() else c.u32() }
+                }
+                "stsc" -> {
+                    c.pos += 4 // version and flags
+                    chunkRuns = List(c.u32().toInt()) {
+                        val run = c.u32() to c.u32()
+                        c.pos += 4 // sample description index
+                        run
+                    }
+                }
+                "stts" -> {
+                    c.pos += 4 // version and flags
+                    durationRuns = List(c.u32().toInt()) { c.u32() to c.u32() }
+                }
             }
             c.pos = at + size
         }
     }
 
+    // Lays the samples out from the track's boxes: they follow each other within a chunk.
+    private fun sampleTable(): SampleTable {
+        val positions = LongArray(sizes.size)
+        var i = 0
+        var run = 0
+        for (chunk in chunks.indices) {
+            while (run + 1 < chunkRuns.size && chunkRuns[run + 1].first <= chunk + 1) run++
+            var at = chunks[chunk]
+            for (k in 0 until chunkRuns[run].second) {
+                if (i == sizes.size) break
+                positions[i] = at
+                at += sizes[i]
+                i++
+            }
+        }
+        val times = LongArray(sizes.size)
+        var time = 0L
+        i = 0
+        for ((count, duration) in durationRuns) {
+            for (k in 0 until count) {
+                if (i == sizes.size) break
+                times[i] = time
+                time += duration
+                i++
+            }
+        }
+        durationMs = (time - leadIn) * 1000 / timescale
+        return SampleTable(positions, sizes, times)
+    }
+
     private fun sampleEntry() {
         val at = c.pos
         val (type, size) = box()
-        check(type == "mp4a") { "Unsupported codec $type" }
+        codec = type
+        if (type != "mp4a") return
         c.pos += 6 + 2 + 8 // reserved, data reference index, reserved
         channels = (c.u8() shl 8) or c.u8()
         c.pos += 2 + 4 // sample size, pre-defined and reserved
@@ -879,6 +956,15 @@ class Mp4Demuxer(private val f: StreamFile) : Demuxer {
     }
 
     override fun next(): Packet? {
+        val table = samples
+        if (table != null) {
+            val i = nextSample
+            if (i == table.sizes.size) return null
+            c.pos = table.positions[i]
+            val data = c.bytes(table.sizes[i].toInt())
+            nextSample++
+            return Packet(data, (table.times[i] - leadIn) * 1_000_000 / timescale)
+        }
         while (queue.isEmpty()) if (!fragment()) return null
         return queue.removeFirst()
     }
@@ -958,6 +1044,12 @@ class Mp4Demuxer(private val f: StreamFile) : Demuxer {
     override fun seek(ms: Long) {
         queue.clear()
         val t = ms * timescale / 1000 + leadIn
+        val table = samples
+        if (table != null) {
+            // One sample early, because each AAC frame overlaps with the one before it.
+            nextSample = maxOf(0, table.times.indexOfLast { it <= t } - 1)
+            return
+        }
         val fragment = fragments.lastOrNull { it.first <= t } ?: fragments.firstOrNull()
         if (fragment != null) c.pos = fragment.second
     }

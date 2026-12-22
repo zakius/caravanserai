@@ -40,6 +40,7 @@ kotlin {
     sourceSets["main"].kotlin.setSrcDirs(listOf("$src/main/kotlin", "$src/$flavor/kotlin", rootProject.file("shared/src/main/kotlin"), rootProject.file("shared/src/$flavor/kotlin"), rootProject.file("shared/src/portable/kotlin")))
     sourceSets["main"].kotlin.srcDir(layout.buildDirectory.dir("generated/buildConfig"))
     sourceSets["test"].kotlin.setSrcDirs(listOfNotNull("$src/test/kotlin", "$src/testYoutube/kotlin".takeIf { youtube }))
+    sourceSets["test"].resources.setSrcDirs(listOf("$src/test/resources"))
 }
 // Resources taken from the Android app: the player's icons (vector drawables, which Compose for Desktop reads too),
 // BotGuard's page (dragoman only) and the licence notices. The flavor's own resources add the window's icon.
