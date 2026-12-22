@@ -796,7 +796,9 @@ private fun <T : Any> Loader(
             }
         }
         val fresh = result.getOrElse { error ->
-            if (shown == null || partial) failed = plainError(error)
+            // The pages of a list that came stay on screen, but aren't kept, so opening it again asks for all of it. A
+            // search's partial answer is only what was found so far, with a spinner, so it gives way to the error.
+            if (shown == null || (partial && disk == null)) failed = plainError(error)
             return@LaunchedEffect
         }
         PageCache.put(key, fresh, dv)

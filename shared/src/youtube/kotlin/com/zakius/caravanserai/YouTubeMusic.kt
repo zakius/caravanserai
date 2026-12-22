@@ -154,7 +154,7 @@ object YouTubeMusic : Source {
         for (page in 1..50) {
             val c = cont ?: break
             partial(all.toList())
-            val more = YouTube.libraryContinuation(c).getOrNull() ?: break
+            val more = YouTube.libraryContinuation(c).getOrThrow()
             all.addAll(more.items.mapNotNull { Store.romanizer.item(it) })
             cont = more.continuation
         }
@@ -185,6 +185,7 @@ object YouTubeMusic : Source {
                 fun add(items: List<SongItem>) {
                     val fresh = items.filter { seen.add(it.id) }.map { r.song(it) }
                     songs += fresh
+                    if (id == "LM") Playback.markLiked(fresh.map { it.id })
                     Store.remember(fresh)
                 }
                 add(pl.songs)
@@ -193,11 +194,10 @@ object YouTubeMusic : Source {
                 for (page in 1..10) {
                     val c = cont ?: break
                     partial(Detail(title, author, pl.playlist.thumbnail, songs.toList(), emptyList()))
-                    val more = YouTube.playlistContinuation(c).getOrNull() ?: break
+                    val more = YouTube.playlistContinuation(c).getOrThrow()
                     add(more.songs)
                     cont = more.continuation
                 }
-                if (id == "LM") Playback.markLiked(songs.map { it.id })
                 Detail(title, author, pl.playlist.thumbnail, songs, emptyList())
             }
             else -> {
