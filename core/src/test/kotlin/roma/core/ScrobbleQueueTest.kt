@@ -34,5 +34,19 @@ class ScrobbleQueueTest {
         assertEquals(emptyList(), q.load())
         q.add(play(61))
         assertEquals(listOf("s.61"), q.load().map { it.id })
+        // Nor may it take the new server's first play with it.
+        q.flush { batch ->
+            q.clear()
+            q.add(play(62))
+            batch.size - 1
+        }
+        q.flush { batch ->
+            if (batch.single().id == "s.62") {
+                q.clear()
+                q.add(play(63))
+            }
+            if (batch.single().id == "s.63") 0 else 1
+        }
+        assertEquals(listOf("s.63"), q.load().map { it.id })
     }
 }
