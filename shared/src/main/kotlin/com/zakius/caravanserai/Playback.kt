@@ -1317,9 +1317,11 @@ object Playback {
     private fun romanizedLyrics(s: Song): LyricsState? = synchronized(romanizedCache) { romanizedCache[romanizedKey(s.id)] }
 
     private fun romanizedOnDisk(s: Song): LyricsState? {
+        // Named before the read, as in [romanize].
+        val key = romanizedKey(s.id)
         val r = runCatching { Store.json.decodeFromString<LyricsResult>(romanizedFile(s.id).readText()) }.getOrNull() ?: return null
         val state = LyricsState(s.id, r.lyrics, r.translations)
-        synchronized(romanizedCache) { romanizedCache[romanizedKey(s.id)] = state }
+        synchronized(romanizedCache) { romanizedCache[key] = state }
         return state
     }
 
