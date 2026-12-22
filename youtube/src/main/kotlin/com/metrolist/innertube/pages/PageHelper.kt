@@ -65,5 +65,7 @@ object PageHelper {
                 ?.parseTime()
         }
 
-    private fun String.isDurationText(): Boolean = matches(Regex("""\d{1,2}[:.,]\d{2}(?:[:.,]\d{2})?"""))
+    private val DURATION = Regex("""\d{1,2}[:.,]\d{2}(?:[:.,]\d{2})?""")
+
+    private fun String.isDurationText(): Boolean = matches(DURATION)
 }

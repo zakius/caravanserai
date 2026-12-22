@@ -279,7 +279,7 @@ class SubsonicClient(url: String, val user: String, private val password: String
         val extensions = extensions()
         romanization = ROMANIZATION in extensions
         oasis = OASIS in extensions
-        val searched = paged(page, SubSong::id) { offset ->
+        val searched = paged(page, { song(it, romanization) }) { offset ->
             val params = listOf(
                 "query" to "\"\"",
                 "songCount" to "$page",
@@ -288,12 +288,12 @@ class SubsonicClient(url: String, val user: String, private val password: String
                 "artistCount" to "0",
             )
             val result = call("search3", params)["searchResult3"].obj()
-            result?.get("song").arr().orEmpty().mapNotNull { song(it, romanization) }
+            result?.get("song").arr().orEmpty()
         }
-        val albums = paged(page, SubAlbum::id) { offset ->
+        val albums = paged(page, { album(it, romanization, oasis) }) { offset ->
             val params = listOf("type" to "alphabeticalByName", "size" to "$page", "offset" to "$offset")
             val result = call("getAlbumList2", params)["albumList2"].obj()
-            result?.get("album").arr().orEmpty().mapNotNull { album(it, romanization, oasis) }
+            result?.get("album").arr().orEmpty()
         }
         val indexes = call("getArtists")["artists"].obj()?.get("index").arr().orEmpty()
         val artists = indexes
@@ -308,13 +308,23 @@ class SubsonicClient(url: String, val user: String, private val password: String
         return SubsonicIndex(songs, albums, artists, System.currentTimeMillis(), extensions, scrobblingEnabled())
     }
 
-    private fun <T> paged(page: Int, id: (T) -> String, fetch: (Int) -> List<T>): List<T> {
-        val all = LinkedHashMap<String, T>()
+    // Offsets and page lengths count what the server sent, with the entries [parse] leaves out (videos) and repeats.
+    private fun <T> paged(page: Int, parse: (JsonElement) -> T?, fetch: (Int) -> List<JsonElement>): List<T> {
+        val all = ArrayList<T>()
+        val ids = HashSet<String>()
+        var offset = 0
         while (true) {
-            val got = fetch(all.size)
-            val before = all.size
-            for (x in got) all.putIfAbsent(id(x), x)
-            if (got.size < page || all.size == before) return all.values.toList()
+            val got = fetch(offset)
+            offset += got.size
+            var anyNew = false
+            for (entry in got) {
+                val id = entry.obj()?.get("id").str() ?: continue
+                if (!ids.add(id)) continue
+                anyNew = true
+                val parsed = parse(entry)
+                if (parsed != null) all += parsed
+            }
+            if (got.size < page || !anyNew) return all
         }
     }
 

@@ -186,29 +186,38 @@ object SubsonicSource : Source {
 
     private fun romanize(i: SubsonicIndex): Library {
         val r = Store.romanizer
+        // Taken before the work: a setting changed meanwhile makes the result stale, and lib() then romanizes again.
+        val version = Store.romanizationVersion
+        val stamp = stamp(i)
         val l = Library(
             i,
             i.songs.map { r.song(it) },
             i.albums.map { r.item(it) },
             i.artists.map { r.item(it) },
-            Store.romanizationVersion,
+            version,
         )
         runCatching {
-            val romanized = Romanized(stamp(i), l.songs, l.albums, l.artists)
+            val romanized = Romanized(stamp, l.songs, l.albums, l.artists)
             File(dir, "romanized.json").writeText(Store.json.encodeToString(romanized))
         }
         return l
     }
 
-    private fun publish(l: Library) {
+    // [owner] is the account the library was read for.
+    private fun publish(l: Library, owner: String?) {
+        check(account == owner) { "The server changed" }
         library = l
         client?.oasis = l.index.lists(SubsonicClient.OASIS)
         Playback.markLiked(l.index.songs.filter { it.starred }.map { SubsonicIds.encode(it.id) })
-        postMain { changes++ }
+        postMain {
+            changes++
+            Playback.loudnessKnown()
+        }
     }
 
     /** The library, romanized as the settings say now. Read from disk, else synced first. Off the main thread. */
     suspend fun lib(): Library = lock.withLock {
+        val owner = account
         val current = library
         if (current != null && current.romanizedFor == Store.romanizationVersion) return current
         withContext(Dispatchers.IO) {
@@ -228,7 +237,7 @@ object SubsonicSource : Source {
                     romanize(index)
                 }
             }
-            publish(l)
+            publish(l, owner)
             l
         }
     }
@@ -239,7 +248,10 @@ object SubsonicSource : Source {
             syncError = null
         }
         try {
+            val owner = account
             val index = need().sync()
+            // Nothing below may be kept for the server that replaced this one meanwhile.
+            check(account == owner) { "The server changed" }
             val romanizing = SubsonicClient.ROMANIZATION in index.extensionVersions
             // When the server gains or loses the extension, names come from the new index, and lyrics and the queue
             // start over.
@@ -265,7 +277,12 @@ object SubsonicSource : Source {
     fun sync() {
         if (client == null) return
         scope.launch {
-            runCatching { lock.withLock { publish(syncLocked()) } }
+            runCatching {
+                lock.withLock {
+                    val owner = account
+                    publish(syncLocked(), owner)
+                }
+            }
             postMain { Store.dataChanged() }
         }
     }
@@ -284,8 +301,8 @@ object SubsonicSource : Source {
     }
 
     /**
-     * Called when the server changed or was removed. Its library, covers, lyrics and cached songs are deleted, because
-     * another server's ids can be the same. Its unsent plays are dropped too, before a flush could send them to the new
+     * Called when the server changed or was removed. Its library, covers, lyrics, queue and cached songs are deleted,
+     * because another server's ids can be the same. Its unsent plays are dropped too, before a flush could send them to the new
      * server.
      */
     fun forget() {
@@ -294,12 +311,16 @@ object SubsonicSource : Source {
         shareUrlCache.clear()
         Images.clear()
         plays.clear()
+        Playback.forgetQueue()
+        // Not in [scope], where a sync of the old server could hold it up while the new one's songs play.
+        CoroutineScope(Dispatchers.IO).launch { Playback.clearSongs() }
         scope.launch {
             lock.withLock {
+                // Again: a sync or a read that held the lock has published the old server's library meanwhile.
+                library = null
                 dir.deleteRecursively()
                 File(Store.cache, "lyrics").deleteRecursively()
             }
-            Playback.player.clearCache()
         }
         changes++
     }

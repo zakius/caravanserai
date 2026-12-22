@@ -34,5 +34,15 @@ class ScrobbleQueueTest {
         assertEquals(emptyList(), q.load())
         q.add(play(61))
         assertEquals(listOf("s.61"), q.load().map { it.id })
+        // Nor may it send or drop the new server's first play.
+        val sent = ArrayList<String?>()
+        q.flush { batch ->
+            sent += batch.map { it.id }
+            q.clear()
+            q.add(play(62))
+            batch.size
+        }
+        assertEquals(listOf<String?>("s.61"), sent)
+        assertEquals(listOf("s.62"), q.load().map { it.id })
     }
 }

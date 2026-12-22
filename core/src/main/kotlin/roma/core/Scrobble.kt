@@ -5,6 +5,8 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import java.io.File
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
 
 /**
@@ -84,14 +86,25 @@ class ScrobbleQueue(private val file: File) {
     @Synchronized fun add(s: Scrobble) = save(load() + s)
 
     /** Drops every play, one a running flush is sending included: it won't come back. */
-    @Synchronized fun clear() { file.delete() }
+    @Synchronized fun clear() {
+        file.delete()
+        cleared++
+    }
+
+    // How many times the queue was cleared, so a flush knows its batch is no longer at the front.
+    private var cleared = 0
 
     @Synchronized fun load(): List<Scrobble> {
         if (!file.exists()) return emptyList()
         return runCatching { Json.decodeFromString<List<Scrobble>>(file.readText()) }.getOrDefault(emptyList())
     }
 
-    private fun save(list: List<Scrobble>) = file.writeText(Json.encodeToString(list))
+    // Through a file beside it, so an app killed while writing doesn't lose the queue.
+    private fun save(list: List<Scrobble>) {
+        val tmp = File(file.path + ".tmp")
+        tmp.writeText(Json.encodeToString(list))
+        Files.move(tmp.toPath(), file.toPath(), StandardCopyOption.ATOMIC_MOVE)
+    }
 
     /**
      * Sends everything in batches of [BATCH_SIZE]. [send] returns how many of the batch's first plays are done with (accepted, or
@@ -109,10 +122,14 @@ class ScrobbleQueue(private val file: File) {
 
     private fun flushOnce(send: (List<Scrobble>) -> Int) {
         while (true) {
-            val batch = synchronized(this) { load().take(BATCH_SIZE) }
+            val (batch, clearedBefore) = synchronized(this) { load().take(BATCH_SIZE) to cleared }
             if (batch.isEmpty()) return
             val done = send(batch).coerceIn(0, batch.size)
-            synchronized(this) { save(load().drop(done)) }
+            synchronized(this) {
+                // What was added since belongs to another server, which [send] doesn't know.
+                if (cleared != clearedBefore) return
+                save(load().drop(done))
+            }
             if (done < batch.size) return
         }
     }

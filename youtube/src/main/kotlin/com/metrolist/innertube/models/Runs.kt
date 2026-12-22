@@ -28,18 +28,14 @@ fun List<Run>.splitBySeparator(): List<List<Run>> {
     return res
 }
 
+private val CONJUNCTION = Regex(" and | & ", RegexOption.IGNORE_CASE)
+
 fun List<Run>.splitArtistsByConjunction(): List<Run> {
     val result = mutableListOf<Run>()
-    val words = ArtistConjunctions.conjunctions
-    val conjunctionPattern = Regex(
-        if (words.isNotEmpty()) " (${words.joinToString("|") { Regex.escape(it) }}) | & "
-        else " & ",
-        RegexOption.IGNORE_CASE
-    )
     forEach { run ->
         val text = run.text
-        if (text.contains(conjunctionPattern)) {
-            val parts = text.split(conjunctionPattern)
+        if (text.contains(CONJUNCTION)) {
+            val parts = text.split(CONJUNCTION)
             parts.forEachIndexed { index, part ->
                 if (part.isNotBlank()) {
                     result.add(Run(part.trim(), if (index == 0) run.navigationEndpoint else null))
@@ -47,7 +43,7 @@ fun List<Run>.splitArtistsByConjunction(): List<Run> {
             }
         } else if (text.trim().equals("&", ignoreCase = true) ||
                 text.trim().equals("•") ||
-                words.any { text.trim().equals(it, ignoreCase = true) }
+                text.trim().equals("and", ignoreCase = true)
         ) {
         } else {
             result.add(run)
@@ -56,17 +52,11 @@ fun List<Run>.splitArtistsByConjunction(): List<Run> {
     return result
 }
 
-object ArtistConjunctions {
-    var conjunctions: List<String> = listOf("and")
-}
-
 fun List<List<Run>>.clean(): List<List<Run>> {
     val firstGroup = getOrNull(0) ?: return this
     val hasArtistSignals = firstGroup.any { it.navigationEndpoint != null } ||
         firstGroup.any { it.text.contains(" & ") } ||
-        ArtistConjunctions.conjunctions.any { conj ->
-            firstGroup.any { it.text.trim().equals(conj, ignoreCase = true) }
-        }
+        firstGroup.any { it.text.trim().equals("and", ignoreCase = true) }
     return if (hasArtistSignals) this else drop(1)
 }
 

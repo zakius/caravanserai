@@ -23,6 +23,15 @@ class FilterItemsTest {
         return filterItems(items, folded, query).map { it.id }
     }
 
+    /** Letters that Unicode doesn't take apart into a plain one and a mark: a keyboard without them still finds the song. */
+    @Test fun plainLettersFindStrokedOnes() {
+        assertEquals("lzy", foldSearch("Łzy"))
+        assertEquals("motorhead", foldSearch("Motörhead"))
+        assertEquals("royksopp", foldSearch("Röyksopp"))
+        assertEquals("mo", foldSearch("MØ"))
+        assertEquals("aegir", foldSearch("Ægir"))
+    }
+
     @Test fun blankKeepsAllInOrder() {
         assertEquals(listOf("1", "2", "3", "4"), run("   "))
     }

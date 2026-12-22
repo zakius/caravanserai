@@ -188,6 +188,9 @@ object Images {
                         c.connectTimeout = 15_000
                         c.readTimeout = 15_000
                         if (c.responseCode != 200) throw java.io.IOException("HTTP ${c.responseCode}")
+                        // A Subsonic server answers a cover it doesn't have with HTTP 200 and a JSON or XML error.
+                        val type = c.contentType.orEmpty().lowercase()
+                        if ("json" in type || "xml" in type && "svg" !in type || "html" in type) throw java.io.IOException("Not a picture: $type")
                         val data = c.inputStream.use { it.readBytes() }
                         dir.mkdirs()
                         val tmp = File(dir, "${f.name}.${tmpSeq.incrementAndGet()}.tmp")

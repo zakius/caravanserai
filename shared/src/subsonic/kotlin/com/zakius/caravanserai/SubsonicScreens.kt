@@ -284,6 +284,7 @@ internal fun ServerForm(action: String, modifier: Modifier, onConnected: () -> U
                     Store.set("subsonic.url", c.url)
                     Store.set("subsonic.user", user.trim())
                     Store.set("subsonic.password", password)
+                    Playback.forgetStreamUrls()
                     url = c.url
                     if (other) SubsonicSource.forget()
                     status = null

@@ -10,10 +10,12 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.IOException
+import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.SocketTimeoutException
 import java.net.URI
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.zip.GZIPInputStream
 
 /** A response: the status, the headers and the body, which is empty when it wasn't read. */
 class HttpResponse(val status: Int, private val headers: Map<String?, List<String>>, val body: ByteArray) {
@@ -29,10 +31,10 @@ class StreamException(message: String, val offline: Boolean = false) : IOExcepti
 class ResponseTooLargeException(maxBytes: Int) : IllegalStateException("Response exceeded the $maxBytes byte limit")
 
 /**
- * A request through HttpURLConnection (on Android, its built-in HTTP stack with transparent gzip). The body is read up
- * to [maxBytes]; [stopWhen], checked at doubling sizes, ends the read early with what came so far. An error's body is
- * read only with [errorBody]; redirects are followed only with [redirects]. [totalMs] bounds the whole request, as
- * [timeoutMs] bounds connecting and each read; past it, a SocketTimeoutException. Cancelling the coroutine disconnects.
+ * A request through HttpURLConnection, gzipped when the server can. The body is read up to [maxBytes] once unpacked;
+ * [stopWhen], checked at doubling sizes, ends the read early with what came so far. An error's body is read only with
+ * [errorBody]; redirects are followed only with [redirects]. [totalMs] bounds the whole request, as [timeoutMs] bounds
+ * connecting and each read; past it, a SocketTimeoutException. Cancelling the coroutine disconnects.
  */
 suspend fun http(
     url: String,
@@ -106,6 +108,9 @@ private fun open(url: String, headers: Map<String, String>, method: String, time
         connectTimeout = timeoutMs
         readTimeout = timeoutMs
         instanceFollowRedirects = redirects
+        // Android's stack asks for gzip by itself, the desktop's never does. Asking here leaves the unpacking to [exchange]
+        // on both. YouTube's answers shrink about 13 times.
+        if (method != "HEAD") setRequestProperty("Accept-Encoding", "gzip")
         headers.forEach(::setRequestProperty)
     }
 
@@ -115,14 +120,22 @@ private fun exchange(c: HttpURLConnection, body: ByteArray?, maxBytes: Int, erro
         c.outputStream.use { it.write(body) }
     }
     val status = c.responseCode
-    val stream = if (status < 400) c.inputStream else c.errorStream
-    if (stream == null || (!errorBody && status !in 200..299)) {
-        stream?.close()
+    val received = if (status < 400) c.inputStream else c.errorStream
+    if (received == null || (!errorBody && status !in 200..299)) {
+        received?.close()
         return HttpResponse(status, c.headerFields, ByteArray(0))
     }
+    // These have no body, though their headers may describe one: a HEAD answer gives the length a GET would have.
+    if (c.requestMethod == "HEAD" || status == 204 || status == 304) {
+        received.close()
+        return HttpResponse(status, c.headerFields, ByteArray(0))
+    }
+    val gzipped = c.contentEncoding.equals("gzip", ignoreCase = true)
+    val stream = if (gzipped) unpacked(received) else received
     stream.use { input ->
         val declared = c.contentLengthLong
-        if (stopWhen == null && declared > maxBytes) throw ResponseTooLargeException(maxBytes)
+        // A gzipped body's declared length is its packed one, which for a few bytes is longer than the text.
+        if (stopWhen == null && !gzipped && declared > maxBytes) throw ResponseTooLargeException(maxBytes)
         // A read that stops early usually ends well before a full page's declared length, so it grows into it instead.
         val earlyStopCap = if (stopWhen != null) 64L * 1024 else Long.MAX_VALUE
         val initialSize = minOf(maxOf(declared, 8192L), maxBytes.toLong(), earlyStopCap)
@@ -155,3 +168,12 @@ private fun exchange(c: HttpURLConnection, body: ByteArray?, maxBytes: Int, erro
         return HttpResponse(status, c.headerFields, read)
     }
 }
+
+/** GZIPInputStream reads the header at once, so a body that isn't gzip fails here, before anything would close it. */
+private fun unpacked(received: InputStream): InputStream =
+    try {
+        GZIPInputStream(received)
+    } catch (e: IOException) {
+        received.close()
+        throw e
+    }

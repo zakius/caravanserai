@@ -35,6 +35,8 @@ import roma.core.romanizeLyrics
 import roma.core.shouldScrobble
 import kotlinx.serialization.Serializable
 import java.io.File
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import kotlin.math.pow
 import kotlin.math.roundToInt
 
@@ -273,7 +275,10 @@ object Playback {
                     delay(500)
                     if (player.isPlaying) {
                         clock++
-                        countPlayed()
+                        // A song that waits for the network counts as playing on the desktop, but its position stands.
+                        val at = player.currentPosition
+                        if (at != countedAt) countPlayed()
+                        countedAt = at
                         // Every 10 s, so a killed app loses at most that much.
                         if (clock % 20 == 0) savePosition()
                     } else if (sleepAt != 0L) {
@@ -342,17 +347,70 @@ object Playback {
 
     /** Blocking, on the player's loader thread. URLs expire after about 6 hours; reuse them for 5. */
     fun streamUrl(id: String): String {
-        synchronized(urls) {
+        val forgottenBefore = synchronized(urls) {
             val cached = urls[id]
             if (cached != null) {
                 val (url, at) = cached
                 if (System.currentTimeMillis() - at < 5 * 60 * 60 * 1000) return url
             }
+            urlsForgotten
         }
         val url = backend.streamUrl(id, full = fullLookup.remove(id))
-        synchronized(urls) { urls[id] = url to System.currentTimeMillis() }
+        synchronized(urls) { if (urlsForgotten == forgottenBefore) urls[id] = url to System.currentTimeMillis() }
         postMain { applyLoudness(id) }
         return url
+    }
+
+    /** Forgets every looked-up stream URL, for when the server, its user or the password changed. */
+    fun forgetStreamUrls() {
+        synchronized(urls) {
+            urls.clear()
+            urlsForgotten++
+        }
+    }
+
+    // How many times the URLs were forgotten, so a lookup that began before doesn't keep its URL.
+    private var urlsForgotten = 0
+
+    /**
+     * Empties the queue and what is known of its songs, for when the server or its user changed: another server's song
+     * can have the same id, and would be played and scrobbled in the old one's place.
+     */
+    fun forgetQueue() {
+        for (job in listOf(pendingJob, guessJob, aheadJob, radioJob, lyricsJob)) job?.cancel()
+        pending = null
+        pendingIndex = -1
+        opening = null
+        radioLoading = null
+        radioSeed = null
+        radioContinuation = null
+        related = null
+        mixId = null
+        mixContinuation = null
+        mixPrefetch = null
+        shuffleOrder = null
+        prefetched = null
+        sideWorkFor = null
+        lyrics = null
+        error = null
+        if (player.mediaItemCount > 0) {
+            duck(false)
+            player.pause()
+            player.setMediaItems(emptyList(), 0, 0)
+        }
+        likeChecked.clear()
+        toggled.clear()
+        liked = emptySet()
+        saveLiked()
+        likeChanged()
+        syncUiState(listChanged = true)
+    }
+
+    /** Deletes the cached songs. */
+    fun clearSongs() {
+        player.clearCache()
+        precachedIds.clear()
+        postMain { cachedSongIds = emptySet() }
     }
 
     // Normalization only turns loud tracks down, because the player's volume can't go above 1.
@@ -361,6 +419,12 @@ object Playback {
         val db = backend.loudness(id)
         baseVolume = if (db == null || db <= 0f || !Store.bool("play.normalize", true)) 1f else 10f.pow(-db / 20f)
         player.volume = baseVolume
+    }
+
+    /** Called when the source learned its songs' loudness, for a song that was loaded before that. */
+    fun loudnessKnown() {
+        val id = current()?.song?.id
+        if (id != null && pending == null && opening == null) applyLoudness(id)
     }
 
     private var baseVolume = 1f
@@ -437,7 +501,8 @@ object Playback {
 
     /** Next, Previous and queue taps: the current song keeps playing until the target's first bytes are cached. */
     fun skipTo(index: Int) {
-        val song = player.entryAt(index)?.song ?: return
+        val entry = player.entryAt(index) ?: return
+        val song = entry.song
         song.thumb?.let { Images.prefetch(bigThumb(it), BIG_PX) }
         pendingJob?.cancel()
         opening = null
@@ -459,7 +524,17 @@ object Playback {
             withTimeoutOrNull(8_000) { precacheAsync(song.id).await() }
             pending = null
             duck(false)
-            if (index < player.mediaItemCount) player.seekTo(index, 0)
+            // The queue may have been edited meanwhile, which moves the song or takes it out.
+            // The entry is looked for, not its song, which can be in the queue twice. A romanization change replaces the
+            // entries but keeps their places.
+            var target = entries().indexOfFirst { it === entry }
+            if (target < 0 && songAt(index)?.id == song.id) target = index
+            if (target >= 0) {
+                player.seekTo(target, 0)
+            } else {
+                // Not the song shown while it was prepared, so its lyrics give way again.
+                current()?.let { loadLyrics(it.song) }
+            }
             syncUiState()
         }
     }
@@ -580,6 +655,8 @@ object Playback {
         guessJob?.cancel()
         guessJob = scope.launch {
             for (s in songs.take(GUESS_SONGS)) {
+                // Costs nothing, so it doesn't count.
+                if (s.id in precachedIds) continue
                 val now = System.currentTimeMillis()
                 while (guessTimes.isNotEmpty() && now - guessTimes.first() > 60 * 60 * 1000) {
                     guessTimes.removeFirst()
@@ -710,18 +787,18 @@ object Playback {
             }
             var fresh = emptyList<Song>()
             // A page can be all filtered out, so a few continuations are tried before giving up.
-            repeat(4) {
-                if (fresh.isNotEmpty()) return@repeat
+            for (attempt in 1..4) {
                 // A continuation saved before a restart may have expired. Then the radio's pages start over, and
                 // the songs already queued are filtered out.
                 val page = backend.radio(seed, continuation)
                 if (page == null) {
                     continuation = null
-                    return@repeat
+                    continue
                 }
                 continuation = page.next
                 fresh = filterRadio(page.songs, seed, r, already, Store.bans(), settings)
-                if (continuation == null) return@repeat
+                // Without a next page, another try would only get this one again.
+                if (fresh.isNotEmpty() || continuation == null) break
             }
             fresh
         }
@@ -922,7 +999,8 @@ object Playback {
     private fun writeAtomically(f: File, text: String) {
         val tmp = File(f.path + ".tmp")
         tmp.writeText(text)
-        tmp.renameTo(f)
+        // Not File.renameTo, which on Windows never replaces a file; ATOMIC_MOVE does. A failed move is made up for by the next save.
+        runCatching { Files.move(tmp.toPath(), f.toPath(), StandardCopyOption.ATOMIC_MOVE) }
     }
 
     private var restoreRead: java.util.concurrent.FutureTask<Restored?>? = null
@@ -1239,21 +1317,26 @@ object Playback {
     private fun romanizedLyrics(s: Song): LyricsState? = synchronized(romanizedCache) { romanizedCache[romanizedKey(s.id)] }
 
     private fun romanizedOnDisk(s: Song): LyricsState? {
+        // Named before the read, as in [romanize].
+        val key = romanizedKey(s.id)
         val r = runCatching { Store.json.decodeFromString<LyricsResult>(romanizedFile(s.id).readText()) }.getOrNull() ?: return null
         val state = LyricsState(s.id, r.lyrics, r.translations)
-        synchronized(romanizedCache) { romanizedCache[romanizedKey(s.id)] = state }
+        synchronized(romanizedCache) { romanizedCache[key] = state }
         return state
     }
 
     private fun romanize(s: Song, raw: LyricsResult): LyricsState {
+        // Named before the work: a setting changed meanwhile makes the result stale, and it mustn't be kept as current.
+        val file = romanizedFile(s.id)
+        val key = romanizedKey(s.id)
         val siblings = listOf(s.artistOriginal) + listOfNotNull(s.album?.name?.original)
         val done = Store.romanizer.romanizeLyrics(raw.lyrics, siblings, s.id)
         runCatching {
             val result = LyricsResult(done, raw.translations, raw.rule)
-            romanizedFile(s.id).writeText(Store.json.encodeToString(result))
+            file.writeText(Store.json.encodeToString(result))
         }
         val state = LyricsState(s.id, done, raw.translations)
-        synchronized(romanizedCache) { romanizedCache[romanizedKey(s.id)] = state }
+        synchronized(romanizedCache) { romanizedCache[key] = state }
         return state
     }
 
@@ -1318,6 +1401,7 @@ object Playback {
     }
 
     private var playedHalfSeconds = 0
+    private var countedAt = -1L
     private var scrobbled = false
     private var startedAt = 0L
 
@@ -1353,6 +1437,8 @@ object Playback {
     }
 
     private fun countPlayed() {
+        // A song restored after a restart starts when Play is pressed, not when the app opened.
+        if (playedHalfSeconds == 0) startedAt = System.currentTimeMillis() / 1000
         playedHalfSeconds++
         val s = current()?.song ?: return
         val duration = if (s.durationSec > 0) s.durationSec else (player.duration / 1000).toInt()

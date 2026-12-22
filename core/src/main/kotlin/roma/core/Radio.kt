@@ -12,11 +12,12 @@ class Bans(val songs: Set<String> = emptySet(), val artists: Set<String> = empty
     fun banned(s: Song) = s.id in songs || s.artists.any { it.id != null && it.id in artists }
 }
 
+private val BRACKETS = Regex("""\s*[(\[].*?[)\]]""")
 private val VERSIONS = Regex("""(?i)\b(live|sped[ -]?up|speed[ -]?up|nightcore|slowed|reverb)\b|ライブ|现场|라이브""")
 
 /** The title without bracketed parts such as "(Official Video)", and the first artist: the same song in any upload. */
 private fun key(s: Song): String {
-    val title = Romanizer.stripMarks(s.title.original).lowercase().replace(Regex("""\s*[(\[].*?[)\]]"""), "").trim()
+    val title = Romanizer.stripMarks(s.title.original).lowercase().replace(BRACKETS, "").trim()
     val artist = s.artists.firstOrNull()?.name?.original?.lowercase() ?: ""
     return title + "|" + artist
 }

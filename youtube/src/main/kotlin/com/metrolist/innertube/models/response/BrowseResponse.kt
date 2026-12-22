@@ -11,6 +11,7 @@ import com.metrolist.innertube.models.SectionListRenderer
 import com.metrolist.innertube.models.SubscriptionButton
 import com.metrolist.innertube.models.Tabs
 import com.metrolist.innertube.models.ThumbnailRenderer
+import com.metrolist.innertube.models.getContinuation
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -21,6 +22,22 @@ class BrowseResponse(
     val header: Header?,
     val microformat: Microformat?,
 ) {
+    /** What a further page of an album or playlist holds, and the token of the page after it. YouTube sends it in any of these places. */
+    fun continued(): Pair<List<MusicShelfRenderer.Content>, String?> {
+        val sections = continuationContents?.sectionListContinuation
+        val playlistShelf = continuationContents?.musicPlaylistShelfContinuation
+        val shelf = continuationContents?.musicShelfContinuation
+        val inSections = sections?.contents.orEmpty()
+            .flatMap { it.musicPlaylistShelfRenderer?.contents ?: it.musicShelfRenderer?.contents.orEmpty() }
+        val appended = onResponseReceivedActions.orEmpty()
+            .flatMap { it.appendContinuationItemsAction?.continuationItems.orEmpty() }
+        val next = sections?.continuations?.getContinuation()
+            ?: playlistShelf?.continuations?.getContinuation()
+            ?: shelf?.continuations?.getContinuation()
+            ?: appended.getContinuation()
+        return inSections + playlistShelf?.contents.orEmpty() + shelf?.contents.orEmpty() + appended to next
+    }
+
     @Serializable
     class Contents(
         val singleColumnBrowseResultsRenderer: Tabs?,

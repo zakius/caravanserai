@@ -42,13 +42,15 @@ class StreamFile private constructor(val id: String) {
             failure = null
         }
         try {
-            val url = Playback.streamUrl(id)
+            val url = urlOf(id)
             val c = URI(url).toURL().openConnection() as HttpURLConnection
             c.connectTimeout = 15_000
             c.readTimeout = 20_000
             // A Range on every request: without one some servers throttle the download to a trickle.
             c.setRequestProperty("Range", "bytes=$have-" + if (limit >= 0) "${limit - 1}" else "")
             val code = c.responseCode
+            // The cache was cleared meanwhile, for another server whose song this isn't.
+            if (open[id] !== this) throw IOException("$id is no longer cached here")
             // setTotal writes the length beside the file, so the folder must exist first.
             dir.mkdirs()
             // The total after the slash in "Content-Range: bytes 0-99/N" (or "bytes */N" on a 416).
@@ -57,6 +59,10 @@ class StreamFile private constructor(val id: String) {
             if (code == 416 && rangeTotal != null) setTotal(rangeTotal)
             if (code == 416 && total in 0..have) return
             if (code !in 200..299) throw StreamRefused(code)
+            // A Subsonic server answers a stream it can't give with HTTP 200 and a JSON or XML error, which would be
+            // kept as the song.
+            val type = c.contentType.orEmpty().lowercase()
+            if ("json" in type || "xml" in type || "html" in type) throw IOException("The server sent an error instead of the song")
             // A server that ignores Range sends the whole file, so it is written from the start, with its length if
             // the server gives one.
             if (code == 200) synchronized(lock) {
@@ -65,6 +71,8 @@ class StreamFile private constructor(val id: String) {
                 if (length > 0) setTotal(length)
             }
             if (rangeTotal != null) setTotal(rangeTotal)
+            val length = c.contentLengthLong
+            var received = 0L
             RandomAccessFile(file, "rw").use { out ->
                 out.seek(have)
                 c.inputStream.use { input ->
@@ -73,14 +81,17 @@ class StreamFile private constructor(val id: String) {
                         val n = input.read(buf)
                         if (n < 0) break
                         out.write(buf, 0, n)
+                        received += n
                         synchronized(lock) {
                             have += n
                             lock.notifyAll()
                         }
                     }
                 }
-                // A stream without a length (a transcoded one) is complete when it ends.
-                if (total < 0 && limit < 0) setTotal(have)
+                // HttpURLConnection reports a connection that closed early as the end.
+                if (received < length) throw java.net.SocketException("The download broke off")
+                // A stream without a length (a transcoded one) is complete when it ends, unless only a part was sent.
+                if (total < 0 && (limit < 0 || code == 200)) setTotal(have)
             }
         } catch (e: IOException) {
             failure = e
@@ -138,7 +149,17 @@ class StreamFile private constructor(val id: String) {
         return m
     }
 
+    /**
+     * [read], and through errors [retrying]. The retry belongs here, below the containers' readers and roma-aac's
+     * feeders: none of them could go on from an error in the middle of a packet.
+     */
+    fun readPatiently(pos: Long, buf: ByteArray, n: Int, stop: () -> Boolean): Int =
+        retrying(stop) { read(pos, buf, 0, n, stop) } ?: throw java.io.InterruptedIOException("$id is no longer read")
+
     companion object {
+        /** A song's stream URL. The tests put their own server here. */
+        internal var urlOf: (String) -> String = Playback::streamUrl
+
         val dir get() = File(Store.cache, "audio")
         private val open = ConcurrentHashMap<String, StreamFile>()
         fun of(id: String): StreamFile = open.computeIfAbsent(id) { StreamFile(it) }
@@ -181,7 +202,7 @@ private const val OFFLINE_TRIES = 300
 private const val OTHER_TRIES = 3
 
 /**
- * [f] with Media3's patience: with no connection it is tried again every 2 s for up to 10 minutes, other errors 3
+ * [f] with Media3's patience: with no connection it is tried again at once and then every 2 s for up to 10 minutes, other errors 3
  * times, a refused URL not at all (Playback looks it up again). Null once [stop] says nobody waits any more.
  */
 fun <T> retrying(stop: () -> Boolean, f: () -> T): T? {
@@ -196,7 +217,8 @@ fun <T> retrying(stop: () -> Boolean, f: () -> T): T? {
             if (e is StreamRefused) throw e
             val limit = if (noConnection(e)) OFFLINE_TRIES else OTHER_TRIES
             if (tries > limit) throw e
-            Thread.sleep(2_000)
+            // At once the first time: the error may date from long before the reader got here.
+            if (tries > 1) Thread.sleep(2_000)
         }
     }
 }

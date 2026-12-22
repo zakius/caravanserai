@@ -124,7 +124,11 @@ fun share(text: String, title: String) {
 @Composable
 fun BackHandler(enabled: Boolean = true, onBack: () -> Unit) = androidx.activity.compose.BackHandler(enabled, onBack)
 
-val platformIcu = Icu { id, text -> android.icu.text.Transliterator.getInstance(id).transliterate(text) }
+// Building a transliterator costs up to 17 times what using it does, so each is built once. ICU lets threads share one.
+private val transliterators = java.util.concurrent.ConcurrentHashMap<String, android.icu.text.Transliterator>()
+val platformIcu = Icu { id, text ->
+    transliterators.computeIfAbsent(id) { android.icu.text.Transliterator.getInstance(id) }.transliterate(text)
+}
 
 /** Screen pixels per dp. */
 fun screenDensity() = appContext.resources.displayMetrics.density
