@@ -19,6 +19,21 @@ class StreamFileTest {
 
     private fun packets(d: Demuxer) = generateSequence { d.next() }.map { it.timeUs to it.data.toList() }.toList()
 
+    /** Serves [answer] on localhost as every song's stream while [test] runs. */
+    private fun served(answer: (com.sun.net.httpserver.HttpExchange) -> Unit, test: () -> Unit) {
+        val server = com.sun.net.httpserver.HttpServer.create(java.net.InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/") { ex -> ex.use(answer) }
+        server.start()
+        val before = StreamFile.urlOf
+        StreamFile.urlOf = { "http://127.0.0.1:${server.address.port}/" }
+        try {
+            test()
+        } finally {
+            StreamFile.urlOf = before
+            server.stop(0)
+        }
+    }
+
     @BeforeTest fun freshCache() {
         Store.cache = kotlin.io.path.createTempDirectory("stream-file").toFile()
         StreamFile.clear()
@@ -34,6 +49,32 @@ class StreamFileTest {
         plain.seek(500)
         val at = plain.next()!!.timeUs
         assertTrue(at in 450_000..500_000, "seek went to $at")
+    }
+
+    /** A connection lost in the middle of a packet, and still gone on the next try, costs nothing: reading goes on where it stopped. */
+    @Test fun lostConnectionLosesNothing() {
+        val song = resource("tone-fragmented.m4a")
+        val expected = packets(demuxer(cached("whole", song))!!)
+        var requests = 0
+        served({ ex ->
+            val from = ex.requestHeaders.getFirst("Range").removePrefix("bytes=").substringBefore('-').toInt()
+            requests++
+            ex.responseHeaders["Content-Range"] = "bytes $from-${song.size - 1}/${song.size}"
+            ex.sendResponseHeaders(206, (song.size - from).toLong())
+            // The first answer breaks off inside a packet.
+            ex.responseBody.write(song, from, if (requests == 1) 3001 else song.size - from)
+        }) {
+            val url = StreamFile.urlOf
+            var lookups = 0
+            StreamFile.urlOf = { id ->
+                lookups++
+                if (lookups == 2) throw java.net.UnknownHostException()
+                url(id)
+            }
+            assertEquals(expected, packets(demuxer(StreamFile.of("broken"))!!))
+            assertEquals(3, lookups)
+        }
+        assertEquals(2, requests)
     }
 
     /** Another server's song with the same id isn't played from the cache after [StreamFile.clear]. */

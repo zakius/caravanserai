@@ -22,7 +22,7 @@ private const val PCM_READ_FRAMES = 4096
  * A position in a [StreamFile], read forward. The containers are parsed a byte at a time and every [StreamFile.read]
  * opens the file, so the bytes come through a buffer.
  */
-class Cursor(private val f: StreamFile, var pos: Long) {
+class Cursor(private val f: StreamFile, var pos: Long, private val stop: () -> Boolean = { false }) {
     private val buf = ByteArray(16 * 1024)
     private var bufStart = 0L // buf[0]'s position in the file
     private var bufEnd = 0L
@@ -30,7 +30,7 @@ class Cursor(private val f: StreamFile, var pos: Long) {
     // Makes buf hold the byte at [at]. Waits for that byte alone, and takes along what has already been downloaded.
     private fun load(at: Long) {
         if (at in bufStart until bufEnd) return
-        val n = f.read(at, buf, 0, (f.have - at).coerceIn(1, buf.size.toLong()).toInt())
+        val n = f.readPatiently(at, buf, (f.have - at).coerceIn(1, buf.size.toLong()).toInt(), stop)
         if (n < 1) throw java.io.EOFException()
         bufStart = at
         bufEnd = at + n
@@ -114,12 +114,12 @@ interface Pcm : AutoCloseable {
 
 /**
  * [f] as PCM from [atMs]. Opus in WebM is decoded here, AAC in MP4 by roma-aac ([AacPcm]), and any other file by
- * roma-aac whole ([FilePcm]).
+ * roma-aac whole ([FilePcm]). Waits out a lost connection ([retrying]) until [stop] says the song is no longer wanted.
  */
-fun pcm(f: StreamFile, atMs: Long): Pcm = when (val d = demuxer(f)) {
+fun pcm(f: StreamFile, atMs: Long, stop: () -> Boolean = { false }): Pcm = when (val d = demuxer(f, stop)) {
     is WebmDemuxer -> Decoded(d, d.decoder(), atMs)
     is Mp4Demuxer -> AacPcm(d, atMs)
-    else -> FilePcm(f, atMs)
+    else -> FilePcm(f, atMs, stop)
 }
 
 /** Packets decoded in this process, from [atMs]. */
@@ -312,14 +312,14 @@ class AacPcm(private val d: Mp4Demuxer, atMs: Long) : Pcm {
  * channels. A seek decodes from the start and drops the samples before [atMs], which takes milliseconds for a song.
  * The length comes from the song, not from here.
  */
-class FilePcm(private val f: StreamFile, atMs: Long) : Pcm {
+class FilePcm(private val f: StreamFile, atMs: Long, stop: () -> Boolean) : Pcm {
     @Volatile private var decoderClosed = false
     private val decoder = FedProcess(listOf(AacPcm.decoderPath(), "-hide_banner", "-loglevel", "error", "-i", "pipe:0",
         "-map", "0:a:0", "-map_metadata", "-1", "-bitexact", "-f", "wav", "-c:a", "pcm_s16le", "pipe:1"), "file in") { o ->
         val buf = ByteArray(64 * 1024)
         var pos = 0L
         while (true) {
-            val n = f.read(pos, buf, 0, buf.size) { decoderClosed }
+            val n = f.readPatiently(pos, buf, buf.size) { decoderClosed || stop() }
             if (n <= 0) break
             o.write(buf, 0, n)
             pos += n
@@ -408,14 +408,14 @@ class FilePcm(private val f: StreamFile, atMs: Long) : Pcm {
 fun samples(us: Long, rate: Int) = Math.round(us * rate / 1e6)
 
 /** The container's reader for WebM and MP4, or null for any other file. */
-fun demuxer(f: StreamFile): Demuxer? {
-    val head = Cursor(f, 0).bytes(8)
+fun demuxer(f: StreamFile, stop: () -> Boolean = { false }): Demuxer? {
+    val head = Cursor(f, 0, stop).bytes(8)
     // WebM starts with the EBML header's id, 1A 45 DF A3. MP4 starts with an ftyp box, its type after a 4-byte size.
     val webm = head[0] == 0x1A.toByte() && head[1] == 0x45.toByte()
     val mp4 = String(head, 4, 4, Charsets.ISO_8859_1) == "ftyp"
     return when {
-        webm -> WebmDemuxer(f)
-        mp4 -> Mp4Demuxer(f)
+        webm -> WebmDemuxer(Cursor(f, 0, stop))
+        mp4 -> Mp4Demuxer(Cursor(f, 0, stop))
         else -> null
     }
 }
@@ -424,8 +424,7 @@ fun demuxer(f: StreamFile): Demuxer? {
  * WebM (Matroska) with one Opus track, as YouTube serves it, with no lacing and the Cues (the seek index) before the
  * clusters. An unknown size, as on a live stream's segment, runs to the end of the file.
  */
-class WebmDemuxer(private val f: StreamFile) : Demuxer {
-    private var c = Cursor(f, 0)
+class WebmDemuxer(private val c: Cursor) : Demuxer {
     private var segmentStart = 0L
     private var scale = 1_000_000L // nanoseconds per timecode unit
     override var durationMs = -1L
@@ -699,8 +698,7 @@ class WebmDemuxer(private val f: StreamFile) : Demuxer {
  * ordinary .m4a from a library has no fragments. Its moov, before or after the mdat, lists every sample's size, time
  * and place ([samples]). Other tracks (a cover as video, chapters) are skipped.
  */
-class Mp4Demuxer(private val f: StreamFile) : Demuxer {
-    private val c = Cursor(f, 0)
+class Mp4Demuxer(private val c: Cursor) : Demuxer {
     private var timescale = 44_100L
     override var sampleRate = 44_100
         private set

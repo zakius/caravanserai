@@ -126,7 +126,7 @@ class DesktopAudio : QueuePlayer({ Output(it) }) {
 
         // Plays [id] from [at] until it ends or another load or seek comes, which changes gen.
         private fun playSong(id: String, at: Long, g: Int) {
-            val src = retrying({ synchronized(lock) { gen } != g }) { pcm(StreamFile.of(id), at) } ?: return
+            val src = pcm(StreamFile.of(id), at) { synchronized(lock) { gen } != g }
             source = src
             try {
                 if (synchronized(lock) { gen } == g) playPcm(id, src, at, g)
@@ -145,7 +145,7 @@ class DesktopAudio : QueuePlayer({ Output(it) }) {
             var first = true
             while (true) {
                 if (synchronized(lock) { gen } != g) return
-                val n = retrying({ synchronized(lock) { gen } != g }) { src.read(pcm) } ?: return
+                val n = src.read(pcm)
                 if (n < 0) break
                 val v = volume
                 var k = 0

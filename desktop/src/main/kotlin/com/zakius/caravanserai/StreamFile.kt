@@ -42,7 +42,7 @@ class StreamFile private constructor(val id: String) {
             failure = null
         }
         try {
-            val url = Playback.streamUrl(id)
+            val url = urlOf(id)
             val c = URI(url).toURL().openConnection() as HttpURLConnection
             c.connectTimeout = 15_000
             c.readTimeout = 20_000
@@ -138,7 +138,17 @@ class StreamFile private constructor(val id: String) {
         return m
     }
 
+    /**
+     * [read], and through errors [retrying]. The retry belongs here, below the containers' readers and roma-aac's
+     * feeders: none of them could go on from an error in the middle of a packet.
+     */
+    fun readPatiently(pos: Long, buf: ByteArray, n: Int, stop: () -> Boolean): Int =
+        retrying(stop) { read(pos, buf, 0, n, stop) } ?: throw java.io.InterruptedIOException("$id is no longer read")
+
     companion object {
+        /** A song's stream URL. The tests put their own server here. */
+        internal var urlOf: (String) -> String = Playback::streamUrl
+
         val dir get() = File(Store.cache, "audio")
         private val open = ConcurrentHashMap<String, StreamFile>()
         fun of(id: String): StreamFile = open.computeIfAbsent(id) { StreamFile(it) }
