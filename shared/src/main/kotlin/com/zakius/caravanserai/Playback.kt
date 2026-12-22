@@ -355,6 +355,18 @@ object Playback {
         return url
     }
 
+    /** Forgets every looked-up stream URL, for when the server, its user or the password changed. */
+    fun forgetStreamUrls() {
+        synchronized(urls) { urls.clear() }
+    }
+
+    /** Deletes the cached songs. */
+    fun clearSongs() {
+        player.clearCache()
+        precachedIds.clear()
+        postMain { cachedSongIds = emptySet() }
+    }
+
     // Normalization only turns loud tracks down, because the player's volume can't go above 1.
     private fun applyLoudness(id: String) {
         if (current()?.song?.id != id) return

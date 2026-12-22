@@ -299,10 +299,12 @@ object SubsonicSource : Source {
         plays.clear()
         scope.launch {
             lock.withLock {
+                // Again: a sync or a read that held the lock has published the old server's library meanwhile.
+                library = null
                 dir.deleteRecursively()
                 File(Store.cache, "lyrics").deleteRecursively()
             }
-            Playback.player.clearCache()
+            Playback.clearSongs()
         }
         changes++
     }
