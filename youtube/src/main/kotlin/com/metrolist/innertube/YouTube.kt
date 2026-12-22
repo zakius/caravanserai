@@ -352,20 +352,19 @@ object YouTube {
                             client = WEB_REMIX,
                             continuation = continuation,
                         ).body<BrowseResponse>()
-                songs +=
+                val appended =
                     response.onResponseReceivedActions
                         ?.firstOrNull()
                         ?.appendContinuationItemsAction
                         ?.continuationItems
-                        ?.getItems()
-                        ?.mapNotNull {
-                            AlbumPage.getSong(it, album)
-                        }.orEmpty()
+                        .orEmpty()
+                songs += appended.getItems().mapNotNull { AlbumPage.getSong(it, album) }
                 continuation =
                     response.continuationContents
                         ?.musicPlaylistShelfContinuation
                         ?.continuations
                         ?.getContinuation()
+                        ?: appended.getContinuation()
             }
             songs
         }
