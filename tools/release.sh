@@ -34,6 +34,9 @@ apks=app/build/outputs/apk
 if [ -n "$app" ]; then
   python3 tools/residue_check.py youtube $apks/youtube/release/app-youtube-release-unsigned.apk
   python3 tools/residue_check.py subsonic $apks/subsonic/release/app-subsonic-release-unsigned.apk
+  mkdir -p dist
+  cp app/build/outputs/mapping/youtubeRelease/mapping.txt "dist/dragoman-$version-mapping.txt"
+  cp app/build/outputs/mapping/subsonicRelease/mapping.txt "dist/caravan-$version-mapping.txt"
 fi
 if [ -n "$buildDict" ]; then mkdir -p dist; cp "core/build/dict/${dict#dist/}" "$dict"; ls -l "$dict"; fi
 [ -n "$app" ] || exit 0 # only tests or the dictionary, so nothing to sign

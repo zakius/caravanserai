@@ -77,6 +77,9 @@ jobs:
       - if: env.RELEASE
         uses: actions/upload-artifact@v7
         with: { name: app, path: "dist/*.apk" }
+      # R8 renames the Android classes; the release keeps both mappings so crash reports can be retraced.
+      - uses: actions/upload-artifact@v7
+        with: { name: app-mapping, path: "dist/*-mapping.txt", if-no-files-found: error }
       # The unsigned caravan APK, for trying it out. The residue check above has already passed.
       - uses: actions/upload-artifact@v7
         with: { name: subsonic-app, path: app/build/outputs/apk/subsonic/release/app-subsonic-release-unsigned.apk }
@@ -210,6 +213,8 @@ jobs:
       - uses: actions/download-artifact@v8
         with: { name: app, path: dist }
       - uses: actions/download-artifact@v8
+        with: { name: app-mapping, path: dist }
+      - uses: actions/download-artifact@v8
         with: { pattern: "desktop-*", path: dist, merge-multiple: true }
       - name: Publish
         env: { GH_TOKEN: "${{ github.token }}", V: "${{ needs.version.outputs.version }}" }
@@ -226,7 +231,7 @@ jobs:
           sha=$(sed -n 's/^FFMPEG_SHA=//p' tools/build-ffmpeg.sh)
           curl -sfL -o "dist/ffmpeg-$ffmpeg.tar.xz" "https://ffmpeg.org/releases/ffmpeg-$ffmpeg.tar.xz"
           echo "$sha  dist/ffmpeg-$ffmpeg.tar.xz" | sha256sum -c -
-          gh release create "v$V" dist/dragoman-$V.apk dist/caravan-$V.apk "$json" dist/dragoman_${V}_amd64.deb dist/dragoman-$V-1.x86_64.rpm dist/dragoman-$V-x64.msi \
+          gh release create "v$V" dist/dragoman-$V.apk dist/caravan-$V.apk dist/dragoman-$V-mapping.txt dist/caravan-$V-mapping.txt "$json" dist/dragoman_${V}_amd64.deb dist/dragoman-$V-1.x86_64.rpm dist/dragoman-$V-x64.msi \
             dist/dragoman-$V-x64-full.msi dist/dragoman-$V-windows-x64.zip dist/proguard-mapping.txt "dist/ffmpeg-$ffmpeg.tar.xz" --target "$GITHUB_SHA" --title "dragoman and caravan $V" --notes-file "$RUNNER_TEMP/notes.md" --latest
       - name: Update repo.zakius.xyz
         env:
