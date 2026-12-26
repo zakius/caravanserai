@@ -8,6 +8,7 @@ import kotlin.concurrent.thread
 class App : Application() {
     override fun attachBaseContext(base: Context) {
         super.attachBaseContext(base)
+        CrashLog.install(this)
         // Kick off SharedPreferences XML load on its background thread immediately so it finishes in parallel with
         // makeApplication / activityStart before MainActivity reads setup.done and ui.tab.
         appPrefs = getSharedPreferences("roma", MODE_PRIVATE)
@@ -80,6 +81,8 @@ class App : Application() {
                     val t0 = System.nanoTime()
                     Store.romanizer.warmUp()
                     android.util.Log.i("roma", "Sudachi dictionary ready in ${(System.nanoTime() - t0) / 1_000_000} ms")
+                    // Startup.later runs on main. Keep the exit history binder call and trace I/O on this worker.
+                    CrashLog.load(app)?.let { report -> postMain { lastCrash = report } }
                 }
             }
         }

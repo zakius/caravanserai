@@ -899,6 +899,7 @@ fun pageTitle(p: Page): String? {
         "lyrics" -> "Lyrics"
         "playback" -> "Queue and radio"
         "banned" -> "Banned"
+        "crash" -> "Last crash"
         else -> "Last.fm"
     }
 }
@@ -1835,6 +1836,9 @@ private fun detailRows(d: Detail, tab: Int): List<Any?> {
     return listOf<Any?>(header) + d.songs.map { it.id } + more
 }
 
+// Only Android supplies a report, after the first frame.
+internal var lastCrash by mutableStateOf<String?>(null)
+
 /** The Settings tab: one row per category, each opening its own page ([SettingsPage]) and summing up what it holds. */
 @Composable
 fun SettingsScreen() {
@@ -1876,6 +1880,9 @@ fun SettingsScreen() {
             Category("banned", "Banned", summary)
         }
         item { Category("lastfm", "Last.fm", if (lastFm) "Scrobbling" else "Not connected") }
+        lastCrash?.let { report ->
+            item { Category("crash", "Last crash", report.substringBefore('\n')) }
+        }
         item {
             Text(
                 "${BuildConfig.APP_NAME} ${BuildConfig.VERSION_NAME}",
@@ -1902,6 +1909,12 @@ fun SettingsPage(id: String) {
         "lyrics" -> LyricsSettings()
         "playback" -> PlaybackSettings()
         "banned" -> BannedSettings()
+        "crash" -> lastCrash?.let { report ->
+            Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
+                Button(onClick = { share(report, "${BuildConfig.APP_NAME} crash report") }) { Text("Share report") }
+                Text(report, Modifier.verticalScroll(rememberScrollState()).padding(vertical = 16.dp), style = MaterialTheme.typography.bodySmall)
+            }
+        }
         else -> LastFmSettings()
     }
 }
