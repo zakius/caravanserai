@@ -8,6 +8,7 @@ import kotlin.concurrent.thread
 class App : Application() {
     override fun attachBaseContext(base: Context) {
         super.attachBaseContext(base)
+        CrashLog.install(this)
         // Kick off SharedPreferences XML load on its background thread immediately so it finishes in parallel with
         // makeApplication / activityStart before MainActivity reads setup.done and ui.tab.
         appPrefs = getSharedPreferences("roma", MODE_PRIVATE)
