@@ -22,10 +22,14 @@ internal object CrashLog {
                     // Messages can include signed URLs, cookies or response bodies. Keep only types and frames.
                     var cause: Throwable? = error
                     val seen = HashSet<Throwable>()
-                    while (cause != null && seen.add(cause)) {
+                    var causes = 0
+                    while (cause != null && seen.add(cause) && causes++ < 8) {
                         if (cause !== error) append("Caused by: ")
                         appendLine(cause.javaClass.name)
-                        for (frame in cause.stackTrace) appendLine("  at $frame")
+                        val frames = cause.stackTrace
+                        val limit = minOf(frames.size, 100)
+                        for (i in 0 until limit) appendLine("  at ${frames[i]}")
+                        if (frames.size > limit) appendLine("  ... ${frames.size - limit} more")
                         cause = cause.cause
                     }
                 }
@@ -42,30 +46,39 @@ internal object CrashLog {
 
     fun load(app: Context): String? {
         val saved = runCatching { file(app).readText() }.getOrNull()
+        val nl = saved?.indexOf('\n') ?: -1
+        val time = if (nl > 0) saved!!.substring(0, nl).toLongOrNull() else null
+        val report = if (time != null && time > 0L) saved!!.substring(nl + 1).takeIf { it.isNotBlank() } else null
         if (Build.VERSION.SDK_INT >= 30) {
-            val since = saved?.substringBefore('\n')?.toLongOrNull() ?: 0L
-            runCatching { latestExit(app, since) }.getOrNull()?.let { return it }
+            runCatching { latestExit(app, if (report != null) time!! else 0L) }.getOrNull()?.let { return it }
         }
-        return saved?.substringAfter('\n')
+        return report
     }
 
     @androidx.annotation.RequiresApi(30)
     private fun latestExit(app: Context, since: Long): String? {
-        val manager = app.getSystemService(ActivityManager::class.java)
+        val manager = app.getSystemService(ActivityManager::class.java) ?: return null
         // Newest first. The saved event time also keeps an old exit from replacing a newer Java crash.
         for (exit in manager.getHistoricalProcessExitReasons(app.packageName, 0, 0)) {
             if (exit.timestamp <= since) break
+            if (exit.reason != ApplicationExitInfo.REASON_CRASH_NATIVE && exit.reason != ApplicationExitInfo.REASON_ANR) continue
             val date = Date(exit.timestamp)
+            @Suppress("DEPRECATION")
+            val updated = runCatching { app.packageManager.getPackageInfo(app.packageName, 0).lastUpdateTime }.getOrDefault(0L)
+            val appLine = if (updated > 0L && exit.timestamp >= updated) {
+                "${BuildConfig.APP_NAME} ${BuildConfig.VERSION_NAME}"
+            } else {
+                "${BuildConfig.APP_NAME} (read on ${BuildConfig.VERSION_NAME})"
+            }
             val report = when (exit.reason) {
                 ApplicationExitInfo.REASON_CRASH_NATIVE -> {
                     val signal = if (exit.status > 0) " · ${Os.strsignal(exit.status)} (${exit.status})" else ""
-                    "Native crash · $date$signal"
+                    "Native crash · $date$signal\n$appLine"
                 }
-                ApplicationExitInfo.REASON_ANR -> {
+                else -> {
                     val stack = runCatching { mainStack(exit) }.getOrNull()
-                    "App not responding · $date\n${stack ?: "Main thread stack unavailable"}"
+                    "App not responding · $date\n$appLine\n${stack ?: "Main thread stack unavailable"}"
                 }
-                else -> continue
             }
             save(app, exit.timestamp, report)
             return report
@@ -75,10 +88,14 @@ internal object CrashLog {
 
     @androidx.annotation.RequiresApi(30)
     private fun mainStack(exit: ApplicationExitInfo): String? {
+        if (exit.pid <= 0) return null
         // A dump can include other processes, arbitrary thread names and application data.
+        val section = "----- pid ${exit.pid} "
         val frame = Regex("""  at [\w.$<>-]+\([\w.$ :<>-]*\)""")
         return exit.traceInputStream?.bufferedReader()?.useLines { lines ->
-            lines.dropWhile { !it.startsWith("\"main\" ") }.drop(1)
+            lines.dropWhile { !it.startsWith(section) }.drop(1)
+                .takeWhile { !it.startsWith("----- end ") && !it.startsWith("----- pid ") }
+                .dropWhile { !it.startsWith("\"main\" ") }.drop(1)
                 .takeWhile { it.isNotBlank() && !it.startsWith('"') }
                 .filter { frame.matches(it) }.take(100).joinToString("\n").ifEmpty { null }
         }
@@ -88,7 +105,14 @@ internal object CrashLog {
     private fun save(app: Context, time: Long, report: String) {
         val target = file(app)
         // A thread may have crashed while we were reading Android's trace.
-        if (target.exists() && target.bufferedReader().use { it.readLine().toLong() } >= time) return
+        val existing = if (target.exists()) {
+            runCatching {
+                target.bufferedReader().use { r ->
+                    r.readLine()?.toLongOrNull()?.takeIf { !r.readLine().isNullOrBlank() }
+                }
+            }.getOrNull() ?: 0L
+        } else 0L
+        if (existing >= time) return
         val temp = File(app.noBackupFilesDir, "last-crash.tmp")
         temp.writeText("$time\n${report.take(32_000)}")
         temp.renameTo(target)
