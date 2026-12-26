@@ -33,7 +33,7 @@ internal object CrashLog {
                         cause = cause.cause
                     }
                 }
-                save(app, time, report)
+                save(app, time, report, overwrite = true)
             } catch (_: Throwable) {
                 // Even an out-of-memory crash must reach Android's handler.
             } finally {
@@ -61,6 +61,7 @@ internal object CrashLog {
         // Newest first. The saved event time also keeps an old exit from replacing a newer Java crash.
         for (exit in manager.getHistoricalProcessExitReasons(app.packageName, 0, 0)) {
             if (exit.timestamp <= since) break
+            if (exit.processName != app.packageName) continue
             if (exit.reason != ApplicationExitInfo.REASON_CRASH_NATIVE && exit.reason != ApplicationExitInfo.REASON_ANR) continue
             val date = Date(exit.timestamp)
             @Suppress("DEPRECATION")
@@ -102,17 +103,17 @@ internal object CrashLog {
     }
 
     @Synchronized
-    private fun save(app: Context, time: Long, report: String) {
+    private fun save(app: Context, time: Long, report: String, overwrite: Boolean = false) {
         val target = file(app)
-        // A thread may have crashed while we were reading Android's trace.
-        val existing = if (target.exists()) {
-            runCatching {
+        if (!overwrite && target.exists()) {
+            // A thread may have crashed while we were reading Android's trace.
+            val existing = runCatching {
                 target.bufferedReader().use { r ->
                     r.readLine()?.toLongOrNull()?.takeIf { !r.readLine().isNullOrBlank() }
                 }
             }.getOrNull() ?: 0L
-        } else 0L
-        if (existing >= time) return
+            if (existing >= time) return
+        }
         val temp = File(app.noBackupFilesDir, "last-crash.tmp")
         temp.writeText("$time\n${report.take(32_000)}")
         temp.renameTo(target)
